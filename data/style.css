@@ -1,0 +1,137 @@
+/* Gaya panel kontrol HP Kamera (GTK 3) — tema gelap yang serasi dengan Yaru Dark */
+window.hp-window {
+  background-color: #1f1f22;
+  color: #f2f2f5;
+}
+window.hp-window headerbar {
+  background-color: #2a2a2f;
+  background-image: none;
+  border-bottom: 1px solid #383840;
+  box-shadow: none;
+  min-height: 44px;
+  color: #f5f5f7;
+}
+window.hp-window headerbar .title {
+  color: #f5f5f7;
+  font-weight: 700;
+}
+window.hp-window headerbar .subtitle {
+  color: #b4b4bf;
+}
+window.hp-window headerbar button {
+  color: #f2f2f5;
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+}
+window.hp-window headerbar button:hover {
+  background-color: #3b3b44;
+}
+.hp-content {
+  padding: 14px 18px 12px 18px;
+}
+.hp-card {
+  background-color: #2b2b31;
+  border: 1px solid #3c3c45;
+  border-radius: 14px;
+  padding: 12px 14px;
+  color: #f2f2f5;
+}
+.hp-status-icon {
+  background-color: #34343c;
+  border-radius: 12px;
+  padding: 8px;
+  color: #c7c7d2;
+}
+.hp-status-icon.active {
+  background-color: #1b3a2c;
+  color: #74e6a4;
+}
+.hp-status-icon.warning {
+  background-color: #46331c;
+  color: #ffb75c;
+}
+.hp-status-icon.idle {
+  background-color: #1d3352;
+  color: #82bcff;
+}
+.hp-status-icon.off {
+  background-color: #33333b;
+  color: #b9b9c6;
+}
+.hp-title {
+  font-size: 16.5px;
+  font-weight: 700;
+  color: #f7f7fa;
+}
+.hp-subtitle {
+  font-size: 12px;
+  color: #b6b6c2;
+}
+.hp-section-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #9696a5;
+  letter-spacing: 0.5px;
+}
+.hp-row-label {
+  font-size: 12px;
+  color: #a4a4b2;
+}
+.hp-row-value {
+  font-size: 12px;
+  font-weight: 600;
+  color: #f0f0f4;
+}
+button.hp-main-button {
+  padding: 8px 16px;
+  font-size: 13.5px;
+  font-weight: 700;
+  border-radius: 10px;
+  background-image: none;
+  box-shadow: none;
+}
+button.hp-main-button.hp-start {
+  background-color: #b34cb3;
+  color: #ffffff;
+  border: 1px solid #b34cb3;
+}
+button.hp-main-button.hp-start:hover {
+  background-color: #c25cc2;
+  border-color: #c25cc2;
+}
+button.hp-main-button.hp-stop {
+  background-color: #47272b;
+  color: #ffa1a8;
+  border: 1px solid #6a3a41;
+}
+button.hp-main-button.hp-stop:hover {
+  background-color: #5a3036;
+}
+button.hp-main-button:disabled {
+  opacity: 0.5;
+}
+.hp-error-bar {
+  background-color: #43262a;
+  border: 1px solid #6d3b42;
+  border-radius: 10px;
+  padding: 8px 12px;
+  color: #ffb3b9;
+  font-size: 12px;
+}
+.hp-footer {
+  color: #8f8f9d;
+  font-size: 11px;
+}
+window.hp-window button.hp-hide-button {
+  color: #c9c9d5;
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  padding: 4px 8px;
+}
+window.hp-window button.hp-hide-button:hover {
+  background-color: #34343c;
+}

@@ -1,0 +1,948 @@
+#!/usr/bin/env bash
+# hp-kamera — pakai HP Android sebagai kamera eksternal di PC.
+# Video HP dikirim scrcpy ke perangkat virtual v4l2loopback (default /dev/video10,
+# label "HP_Kamera") sehingga terbaca sebagai webcam oleh Zoom, Chrome, OBS, dll.
+#
+# Fitur:
+#  - Deteksi otomatis HP lewat USB maupun Wi-Fi (alamat tersimpan, mDNS, scan LAN port 5555).
+#  - Bila HP tersambung USB & sejaringan Wi-Fi dengan PC, otomatis dipindah ke ADB nirkabel.
+#  - Mode otomatis (hp-kamera auto on): daemon systemd --user yang langsung menyalakan
+#    kamera begitu HP terdeteksi, sehingga "HP Kamera" selalu siap dipakai.
+set -u
+VERSION="1.0.0"
+
+DEV="${HP_KAMERA_DEV:-/dev/video10}"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/hp-kamera"
+PID_FILE="$STATE_DIR/scrcpy.pid"
+LOG_FILE="$STATE_DIR/scrcpy.log"
+DAEMON_LOG="$STATE_DIR/daemon.log"
+ARGS_FILE="$STATE_DIR/last_args"            # "kamera ukuran" terakhir
+WIFI_FILE="$STATE_DIR/wifi_addr"            # daftar alamat ip:port ADB nirkabel yang dikenal
+PREFER_WIFI="$STATE_DIR/prefer_wifi"        # ada = utamakan koneksi Wi-Fi
+NO_AUTO_WIFI="$STATE_DIR/no_auto_wifi"      # ada = jangan otomatis pindah dari USB ke Wi-Fi
+PAUSED_FILE="$STATE_DIR/paused"             # ada = daemon tidak boleh menyalakan stream
+ORIG_TIMEOUT_FILE="$STATE_DIR/orig_timeout" # screen_off_timeout asli HP
+LOCKED_MARKER="$STATE_DIR/started_locked"   # stream dimulai saat HP masih terkunci
+DEFAULT_CAM="depan"
+DEFAULT_SIZE="1280x720"
+FPS=30
+WIRELESS_BITRATE="4M"   # bitrate lebih hemat untuk Wi-Fi (kabel: bawaan scrcpy 8M)
+UNLOCK_WAIT=45          # detik menunggu HP dibuka kuncinya
+WIRELESS_WAIT=30        # detik menunggu izin debugging nirkabel di HP
+DETECT_WAIT=20          # detik menunggu HP muncul saat 'hp-kamera start'
+SERVICE_NAME="hp-kamera-auto.service"
+
+mkdir -p "$STATE_DIR"
+
+# scrcpy >= 2.0 wajib (dukungan --video-source=camera); versi di /usr/bin (1.25) terlalu lama,
+# sedangkan PATH sesi desktop tidak selalu memuat ~/.local/bin.
+SCRCPY="${HP_KAMERA_SCRCPY:-$HOME/.local/opt/scrcpy-linux-x86_64-v5.1/scrcpy}"
+[ -x "$SCRCPY" ] || SCRCPY="$(command -v scrcpy 2>/dev/null || true)"
+
+SERIAL=""   # serial ADB perangkat yang dipakai (USB: 1154..., Wi-Fi: ip:5555)
+
+notify() {
+  [ "${HP_KAMERA_NO_NOTIFY:-0}" = 1 ] && return 0
+  # Saat dijalankan dari ikon desktop (bukan terminal), tampilkan juga notifikasi.
+  if [ ! -t 1 ] && command -v notify-send >/dev/null 2>&1 && [ -n "${XDG_RUNTIME_DIR:-}" ]; then
+    notify-send -a "HP Kamera" "${1:-HP Kamera}" "${2:-}" >/dev/null 2>&1 || true
+  fi
+}
+
+say() {
+  echo "$*"
+  notify "HP Kamera" "$*"
+}
+
+die() { echo "hp-kamera: $*" >&2; notify "HP Kamera — gagal" "$*"; exit 1; }
+
+logd() { printf '%s %s\n' "$(date '+%F %T')" "$*" >>"$DAEMON_LOG"; }
+
+stream_error() {
+  echo "hp-kamera: gagal memulai kamera HP:" >&2
+  grep -E "ERROR|WARN" "$LOG_FILE" 2>/dev/null | head -n 4 >&2
+  if grep -qE "limit for number of open cameras|Too many cameras|CAMERA_DISCONNECTED|Evicted|Camera error|CAMERA_IN_USE" "$LOG_FILE" 2>/dev/null; then
+    echo "Petunjuk: kamera HP sedang dipakai aplikasi lain (biasanya aplikasi Kamera)." >&2
+    echo "          Tekan tombol Home / tutup aplikasi Kamera di HP, lalu coba lagi." >&2
+  fi
+  exit 1
+}
+
+usage() {
+  cat <<EOF
+Pemakaian: hp-kamera <perintah> [opsi]
+
+Perintah:
+  start [depan|belakang] [LEBARxTINGGI]   Cari HP otomatis (USB / Wi-Fi) lalu kirim kamera
+                                          ke $DEV. default: $DEFAULT_CAM, $DEFAULT_SIZE
+  stop                                    Hentikan stream kamera (menjeda mode otomatis)
+  auto [on|off|status]                    Layanan otomatis: begitu HP terdeteksi (USB atau
+                                          Wi-Fi), kamera langsung aktif tanpa perintah lagi
+  wifi [on|off]                           Paksa pindah ke ADB nirkabel (butuh USB sekali) /
+                                          kembali ke USB & matikan pindah-otomatis ke Wi-Fi
+  pair [ip:port] [kode]                   Pasangkan HP Android 11+ lewat Mode debugging nirkabel
+                                          (tanpa kabel USB sama sekali)
+  preset [depan|belakang] [LEBARxTINGGI]  Simpan pilihan kamera/ukuran default (tanpa start)
+  status [--json]                         Tampilkan status HP, koneksi, mode otomatis & stream
+  version                                 Tampilkan versi
+
+HP apa pun yang terdeteksi lewat ADB (USB atau Wi-Fi) akan dipakai; bisa ganti HP
+berkali-kali. Variabel HP_KAMERA_SERIAL=... untuk memilih perangkat tertentu.
+
+Contoh:
+  hp-kamera start                       # kamera depan 1280x720 (deteksi HP apa pun)
+  hp-kamera start belakang              # kamera belakang
+  hp-kamera start belakang 1920x1080    # resolusi lain (lihat: scrcpy --list-camera-sizes)
+  hp-kamera pair                        # pasangkan HP baru lewat Wireless debugging
+  hp-kamera auto on                     # biar selalu siap sendiri (disarankan)
+  hp-kamera stop
+EOF
+}
+
+# ---------- ADB helpers ----------
+
+adb_online()   { adb devices 2>/dev/null | awk 'NR>1 && $2=="device" {print $1}'; }
+adb_unauth()   { adb devices 2>/dev/null | awk 'NR>1 && $2=="unauthorized" {print $1}'; }
+is_wireless()  { case "$1" in *:*) return 0 ;; *) return 1 ;; esac; }
+A()            { adb -s "$SERIAL" "$@"; }
+
+# Alamat IPv4 Wi-Fi aktif di HP (nama antarmuka bisa wlan0/wlan1/swlan0, dll).
+phone_wifi_ip() {
+  A shell ip -4 -o addr show 2>/dev/null \
+    | awk '$2 ~ /^(wlan|swlan|wifi)/ && $4 ~ /^[0-9]+\./ {sub(/\/.*/, "", $4); print $4; exit}' \
+    | tr -d '\r'
+}
+
+remember_wifi() {
+  local addr="$1"
+  is_wireless "$addr" || return 0
+  grep -qxF "$addr" "$WIFI_FILE" 2>/dev/null || printf '%s\n' "$addr" >>"$WIFI_FILE"
+  tail -n 5 "$WIFI_FILE" >"$WIFI_FILE.tmp" 2>/dev/null && mv "$WIFI_FILE.tmp" "$WIFI_FILE"
+}
+
+pick_serial() {
+  if [ -n "${HP_KAMERA_SERIAL:-}" ]; then echo "$HP_KAMERA_SERIAL"; return; fi
+  local list usb wifi
+  list="$(adb_online)"
+  usb="$(printf '%s\n' "$list" | grep -v ':' | head -n 1)"
+  wifi="$(printf '%s\n' "$list" | grep ':' | head -n 1)"
+  if [ -f "$PREFER_WIFI" ]; then
+    printf '%s\n' "${wifi:-$usb}"
+  else
+    printf '%s\n' "${usb:-$wifi}"
+  fi
+}
+
+# Coba alamat ADB nirkabel yang sudah dikenal + temuan mDNS (_adb-tls-connect / _adb).
+try_saved_and_mdns() {
+  local a cand
+  if [ -s "$WIFI_FILE" ]; then
+    while IFS= read -r a; do
+      [ -n "$a" ] || continue
+      adb devices 2>/dev/null | grep -q "^$a[[:space:]]" && continue
+      timeout 4 adb connect "$a" >/dev/null 2>&1 || true
+      adb devices 2>/dev/null | grep -q "^$a[[:space:]]*device" && return 0
+    done <"$WIFI_FILE"
+  fi
+  while IFS= read -r cand; do
+    [ -n "$cand" ] || continue
+    adb devices 2>/dev/null | grep -q "^$cand[[:space:]]" && continue
+    timeout 4 adb connect "$cand" >/dev/null 2>&1 || true
+    adb devices 2>/dev/null | grep -q "^$cand[[:space:]]*device" && return 0
+  done < <(timeout 4 adb mdns services 2>/dev/null | awk '/_adb/ && $NF ~ /:[0-9]+$/ {print $NF}' | sort -u | head -n 4)
+  return 1
+}
+
+# Scan cepat port ADB 5555 di subnet LAN PC (hanya adapter wl*/en*/eth*).
+# Pakai Python (satu proses, thread) bila ada; fallback ke /dev/tcp bash.
+scan_lan_adb() {
+  local base n
+  while IFS= read -r base; do
+    [ -n "$base" ] || continue
+    if command -v python3 >/dev/null 2>&1; then
+      python3 - "$base" <<'PY' 2>/dev/null
+import concurrent.futures, socket, sys
+base = sys.argv[1]
+def check(n):
+    s = socket.socket()
+    s.settimeout(0.35)
+    try:
+        return f"{base}.{n}" if s.connect_ex((f"{base}.{n}", 5555)) == 0 else None
+    except OSError:
+        return None
+    finally:
+        s.close()
+with concurrent.futures.ThreadPoolExecutor(max_workers=96) as ex:
+    for ip in ex.map(check, range(1, 255)):
+        if ip:
+            print(ip, flush=True)
+PY
+    else
+      for n in $(seq 1 254); do
+        ( timeout 0.5 bash -c "exec 3<>/dev/tcp/$base.$n/5555" 2>/dev/null && echo "$base.$n" ) &
+      done
+      wait
+    fi
+  done < <(ip -4 -o addr show scope global 2>/dev/null \
+             | awk '$2 ~ /^(wl|en|eth)/ {split($4,a,"/"); split(a[1],o,"."); print o[1]"."o[2]"."o[3]}' | sort -u)
+}
+
+try_lan_scan() {
+  local ip hit=0
+  if ! command -v ip >/dev/null 2>&1 || [ "${HP_KAMERA_SCAN:-1}" = 0 ]; then return 1; fi
+  while IFS= read -r ip; do
+    [ -n "$ip" ] || continue
+    timeout 4 adb connect "$ip:5555" >/dev/null 2>&1 || true
+    if adb devices 2>/dev/null | grep -q "^$ip:5555[[:space:]]*device"; then
+      remember_wifi "$ip:5555"
+      hit=1
+    fi
+  done < <(scan_lan_adb 2>/dev/null)
+  [ "$hit" -eq 1 ]
+}
+
+# Cari HP (USB / Wi-Fi) sampai ketemu atau batas waktu habis; set $SERIAL.
+ensure_device() {
+  local wait_s="${1:-0}" start now cooldown=0 unauth_notified=0 list
+  start="$(date +%s)"
+  while :; do
+    list="$(adb_online)"
+    if [ -z "$list" ] && [ "$cooldown" -le 0 ]; then
+      cooldown=5
+      try_saved_and_mdns || true
+      if [ -z "$(adb_online)" ]; then try_lan_scan || true; fi
+      list="$(adb_online)"
+    fi
+    SERIAL="$(pick_serial)"
+    [ -n "$SERIAL" ] && return 0
+    if [ -n "$(adb_unauth)" ] && [ "$unauth_notified" -eq 0 ]; then
+      unauth_notified=1
+      say "HP terdeteksi tapi belum diizinkan — buka layar HP lalu ketuk 'Izinkan' pada dialog debugging."
+    fi
+    now="$(date +%s)"
+    [ "$((now - start))" -ge "$wait_s" ] && break
+    sleep 1
+    cooldown=$((cooldown - 1))
+  done
+  if [ -n "$(adb_unauth)" ]; then
+    die "HP belum diizinkan (unauthorized). Buka layar HP lalu ketuk 'Izinkan' pada dialog debugging, kemudian coba lagi."
+  fi
+  die "HP tidak terdeteksi (USB maupun Wi-Fi). Sambungkan kabel USB atau pastikan HP tersambung ke Wi-Fi yang sama dengan PC."
+}
+
+# Bila HP tersambung USB dan punya IP Wi-Fi sejaringan PC, pindah otomatis ke ADB nirkabel.
+auto_enable_wireless() {
+  is_wireless "$SERIAL" && return 0
+  [ -f "$NO_AUTO_WIFI" ] && return 0
+  [ "${HP_KAMERA_AUTO_WIFI:-1}" != 0 ] || return 0
+  local usb="$SERIAL" ip srcip addr i
+  ip="$(phone_wifi_ip)"
+  [ -n "$ip" ] || return 0
+  srcip="$(ip -4 route get "$ip" 2>/dev/null | awk '{for (i = 1; i <= NF; i++) if ($i == "src") {print $(i + 1); exit}}')"
+  if [ -z "$srcip" ] || [ "${srcip%.*}" != "${ip%.*}" ]; then return 0; fi   # beda jaringan
+  addr="$ip:5555"
+  if ! adb devices 2>/dev/null | grep -q "^$addr[[:space:]]*device"; then
+    say "Mengaktifkan ADB nirkabel otomatis ($addr)..."
+    timeout 6 adb -s "$usb" tcpip 5555 >/dev/null 2>&1 || return 0
+    sleep 2
+    timeout 5 adb connect "$addr" >/dev/null 2>&1 || true
+  fi
+  for ((i = 0; i < 8; i++)); do
+    if adb devices 2>/dev/null | grep -q "^$addr[[:space:]]*device"; then
+      remember_wifi "$addr"; touch "$PREFER_WIFI"
+      SERIAL="$addr"
+      say "ADB nirkabel aktif: $addr — kabel USB boleh dicabut."
+      return 0
+    fi
+    sleep 1
+  done
+  # Izin belum diterima / gagal → kembalikan ke mode USB agar tetap bisa dipakai.
+  timeout 6 adb -s "$usb" usb >/dev/null 2>&1 || true
+  sleep 2
+  SERIAL="$(pick_serial)"
+  return 0
+}
+
+phone_locked() {
+  local out
+  out="$(A shell dumpsys trust 2>/dev/null | grep '(current)' | head -n 1)"
+  if [ -n "$out" ]; then
+    echo "$out" | grep -q 'deviceLocked=1'
+  else
+    A shell dumpsys window 2>/dev/null | grep -qE 'mDreamingLockscreen=true|isKeyguardShowing=true'
+  fi
+}
+
+phone_wake_prep() {
+  A shell svc power stayon true >/dev/null 2>&1 || true
+  if A shell dumpsys power 2>/dev/null | grep -q 'mWakefulness=Asleep'; then
+    A shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+  fi
+  A shell wm dismiss-keyguard >/dev/null 2>&1 || true
+}
+
+# Layar HP jangan sampai mati/terkunci saat stream jalan (penting untuk mode Wi-Fi,
+# karena HP tidak terdeteksi "mengisi daya" lewat USB).
+stay_awake_on() {
+  local cur
+  if [ ! -f "$ORIG_TIMEOUT_FILE" ]; then
+    cur="$(A shell settings get system screen_off_timeout 2>/dev/null | tr -d '\r')"
+    if [[ "$cur" =~ ^[0-9]+$ ]] && [ "$cur" -lt 2147483647 ]; then
+      echo "$cur" >"$ORIG_TIMEOUT_FILE"
+    fi
+  fi
+  A shell settings put system screen_off_timeout 2147483647 >/dev/null 2>&1 || true
+}
+
+stay_awake_off() {
+  local v
+  if [ -f "$ORIG_TIMEOUT_FILE" ]; then
+    v="$(tr -d '\r\n' <"$ORIG_TIMEOUT_FILE" 2>/dev/null || true)"
+    if [[ "$v" =~ ^[0-9]+$ ]]; then
+      A shell settings put system screen_off_timeout "$v" >/dev/null 2>&1 || true
+    fi
+    rm -f "$ORIG_TIMEOUT_FILE"
+  fi
+  A shell svc power stayon usb >/dev/null 2>&1 || true
+}
+
+stream_pids() {
+  pgrep -u "$(id -u)" -f "scrcpy .*--v4l2-sink=$DEV" 2>/dev/null || true
+}
+
+# Paket aplikasi (selain scrcpy) yang sedang memegang kamera HP.
+camera_busy_packages() {
+  A shell dumpsys media.camera 2>/dev/null \
+    | grep 'Client Package Name:' \
+    | sed -E 's/.*Client Package Name: ([^,]+).*/\1/' \
+    | grep -v '^com.android.shell$' | sort -u
+}
+
+# Bebaskan kamera HP: ke layar utama lalu tutup aplikasi Kamera yang memakai kamera.
+free_phone_camera() {
+  local pkg
+  A shell input keyevent KEYCODE_HOME >/dev/null 2>&1 || true
+  sleep 0.5
+  for pkg in $(camera_busy_packages); do
+    # Hanya paksa-tutup aplikasi kamera; jangan sentuh proses sistem (mis. face unlock).
+    case "$pkg" in
+      *camera*|*Camera*) A shell am force-stop "$pkg" >/dev/null 2>&1 || true ;;
+    esac
+  done
+  sleep 0.5
+}
+
+ensure_module() {
+  [ -e "$DEV" ] && return 0
+  local loader=""
+  if [ "$(id -u)" -eq 0 ]; then
+    loader=""
+  elif command -v pkexec >/dev/null 2>&1; then
+    loader="pkexec"
+  elif command -v sudo >/dev/null 2>&1; then
+    loader="sudo"
+  fi
+  # shellcheck disable=SC2086
+  $loader modprobe v4l2loopback video_nr=10 card_label=HP_Kamera exclusive_caps=1 2>/dev/null || true
+  [ -e "$DEV" ] || die "Perangkat $DEV tidak ada dan modul v4l2loopback gagal dimuat.
+  Jalankan sekali di terminal: sudo modprobe v4l2loopback video_nr=10 card_label=HP_Kamera exclusive_caps=1"
+}
+
+stop_stream() {
+  local pids pid
+  pids="$(stream_pids)"
+  if [ -f "$PID_FILE" ]; then
+    pid="$(cat "$PID_FILE" 2>/dev/null || true)"
+    # Hanya pakai PID file bila prosesnya memang scrcpy dengan v4l2 sink ini
+    # (hindari salah membunuh proses lain bila PID lama sudah dipakai ulang).
+    if [[ "$pid" =~ ^[0-9]+$ ]] && [ -r "/proc/$pid/cmdline" ] \
+       && tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -qF -- "scrcpy" \
+       && tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -qF -- "--v4l2-sink=$DEV"; then
+      pids="$pids $pid"
+    fi
+  fi
+  for pid in $pids; do
+    kill "$pid" 2>/dev/null || true
+  done
+  rm -f "$PID_FILE"
+}
+
+# ---------- perintah ----------
+
+cmd_start() {
+  local cam_name="${1:-$DEFAULT_CAM}" size="${2:-$DEFAULT_SIZE}" cam_id
+  case "$cam_name" in
+    belakang|back|0) cam_id=0 ;;
+    depan|front|1)   cam_id=1 ;;
+    [0-9]*)          cam_id="$cam_name" ;;
+    *) die "Kamera tidak dikenal: $cam_name (pakai: belakang | depan)" ;;
+  esac
+  [[ "$size" =~ ^[0-9]+x[0-9]+$ ]] || die "Ukuran tidak valid: $size (contoh: 1280x720)"
+
+  [ -n "$SCRCPY" ] && [ -x "$SCRCPY" ] || die "scrcpy tidak ditemukan"
+  rm -f "$PAUSED_FILE"
+  ensure_device "${HP_KAMERA_WAIT:-$DETECT_WAIT}"
+  if ! is_wireless "$SERIAL"; then
+    auto_enable_wireless
+    [ -n "$SERIAL" ] || SERIAL="$(pick_serial)"
+    [ -n "$SERIAL" ] || die "Koneksi ke HP terputus saat berpindah ke mode nirkabel. Coba lagi: hp-kamera start"
+  fi
+  ensure_module
+  printf '%s %s\n' "$cam_name" "$size" >"$ARGS_FILE"
+
+  stop_stream
+  sleep 0.5
+  phone_wake_prep
+
+  # Kamera HP tidak mau mengeluarkan gambar saat layar terkunci -> tunggu dibuka.
+  if phone_locked; then
+    local i
+    say "Layar HP terkunci — buka kunci layar HP dulu (menunggu sampai ${UNLOCK_WAIT} dtk)..."
+    for ((i = 0; i < UNLOCK_WAIT; i++)); do
+      sleep 1
+      phone_locked || break
+    done
+  fi
+  if ! phone_locked; then
+    free_phone_camera
+  fi
+  stay_awake_on
+
+  local extra=() mode="USB"
+  if is_wireless "$SERIAL"; then
+    mode="Wi-Fi"
+    extra+=(--video-bit-rate="$WIRELESS_BITRATE")
+  fi
+
+  # Coba ukuran yang diminta; bila HP tidak mendukungnya, otomatis coba ukuran umum lain.
+  local sizes=("$size") fb
+  if [ "${HP_KAMERA_FALLBACK:-1}" != 0 ]; then
+    for fb in 640x480 1280x720; do
+      [ "$fb" = "$size" ] || sizes+=("$fb")
+    done
+  fi
+
+  local tried_size pid ok i lasterr="" start_ok=0 used_size=""
+  for tried_size in "${sizes[@]}"; do
+    : >"$LOG_FILE"
+    setsid nohup "$SCRCPY" \
+      -s "$SERIAL" \
+      "${extra[@]}" \
+      --video-source=camera \
+      --camera-id="$cam_id" \
+      --camera-size="$tried_size" \
+      --camera-fps="$FPS" \
+      --v4l2-sink="$DEV" \
+      --no-playback --no-audio \
+      >"$LOG_FILE" 2>&1 &
+    pid=$!
+    echo "$pid" >"$PID_FILE"
+
+    # Tunggu sampai scrcpy benar-benar mulai menulis ke perangkat v4l2.
+    ok=0
+    for ((i = 0; i < 30; i++)); do
+      grep -q "v4l2 sink started" "$LOG_FILE" 2>/dev/null && { ok=1; break; }
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.2
+    done
+    if [ "$ok" -eq 1 ] && kill -0 "$pid" 2>/dev/null; then
+      start_ok=1; used_size="$tried_size"; break
+    fi
+
+    kill "$pid" 2>/dev/null || true
+    rm -f "$PID_FILE"
+    lasterr="$(cat "$LOG_FILE" 2>/dev/null)"
+    # Kamera sedang dipakai aplikasi lain: ganti ukuran tidak akan menolong.
+    case "$lasterr" in
+      *"limit for number of open cameras"*|*CAMERA_IN_USE*|*"Higher-priority client"*) break ;;
+    esac
+    sleep 0.3
+  done
+  if [ "$start_ok" -ne 1 ]; then
+    printf '%s\n' "$lasterr" >"$LOG_FILE" 2>/dev/null || true
+    stream_error
+  fi
+
+  if phone_locked; then
+    touch "$LOCKED_MARKER"
+    say "Aktif di $DEV via $mode, TAPI layar HP masih terkunci — gambar akan hitam. Buka kunci HP; kamera akan otomatis disegarkan."
+  else
+    rm -f "$LOCKED_MARKER"
+    say "Aktif via $mode: kamera $cam_name ($used_size) -> $DEV — pilih 'HP Kamera' di aplikasi (Zoom/Meet/Chrome/OBS)."
+  fi
+}
+
+cmd_stop() {
+  [ -n "$SERIAL" ] || SERIAL="$(pick_serial)"
+  touch "$PAUSED_FILE"
+  stop_stream
+  if [ -n "$SERIAL" ] && [ -f "$ORIG_TIMEOUT_FILE" ]; then
+    stay_awake_off 2>/dev/null || true
+  fi
+  rm -f "$ORIG_TIMEOUT_FILE"
+  if [ -f "$HOME/.config/systemd/user/$SERVICE_NAME" ] && systemctl --user is-active --quiet "$SERVICE_NAME" 2>/dev/null; then
+    say "Stream kamera dihentikan (mode otomatis dijeda — jalankan 'hp-kamera start' untuk melanjutkan)."
+  else
+    say "Stream kamera dihentikan."
+  fi
+}
+
+# Aktifkan ADB nirkabel lewat kabel USB sekali di awal (HP & PC harus sejaringan).
+cmd_wifi_on() {
+  local usb web i ip addr srcip was_running=0 last_cam last_size
+  usb="$(adb_online | grep -v ':' | head -n 1)"
+  web="$(adb_online | grep ':' | head -n 1)"
+
+  if [ -z "$usb" ]; then
+    if [ -n "$web" ]; then
+      remember_wifi "$web"; touch "$PREFER_WIFI"; rm -f "$NO_AUTO_WIFI"
+      say "ADB nirkabel sudah aktif: $web"
+      return 0
+    fi
+    if [ -n "$(adb_unauth)" ]; then
+      die "HP belum diizinkan (unauthorized). Buka layar HP lalu ketuk 'Izinkan' pada dialog debugging."
+    fi
+    die "Sambungkan HP lewat kabel USB dulu (sekali saja) untuk mengaktifkan mode nirkabel."
+  fi
+
+  SERIAL="$usb"
+  ip="$(phone_wifi_ip)"
+  if [ -z "$ip" ]; then
+    A shell svc wifi enable >/dev/null 2>&1 || true
+    for ((i = 0; i < 12; i++)); do
+      sleep 1
+      ip="$(phone_wifi_ip)"
+      [ -n "$ip" ] && break
+    done
+  fi
+  [ -n "$ip" ] || die "HP belum terhubung ke Wi-Fi. Hubungkan HP ke jaringan Wi-Fi yang sama dengan PC ini, lalu jalankan lagi: hp-kamera wifi on"
+
+  srcip="$(ip -4 route get "$ip" 2>/dev/null | awk '{for (i = 1; i <= NF; i++) if ($i == "src") {print $(i + 1); exit}}')"
+  if [ -z "$srcip" ] || [ "${srcip%.*}" != "${ip%.*}" ]; then
+    die "HP ($ip) dan PC (${srcip:-tidak ada rute}) sepertinya beda jaringan. Pastikan keduanya tersambung ke Wi-Fi yang sama."
+  fi
+
+  if [ -n "$(stream_pids)" ]; then
+    was_running=1
+    read -r last_cam last_size < <(cat "$ARGS_FILE" 2>/dev/null || echo "$DEFAULT_CAM $DEFAULT_SIZE")
+    stop_stream
+  fi
+
+  say "Menghubungkan ADB nirkabel ke $ip ..."
+  A tcpip 5555 >/dev/null 2>&1 || die "Gagal mengaktifkan mode TCP ADB di HP."
+  sleep 2
+  addr="$ip:5555"
+  for ((i = 0; i < 6; i++)); do
+    timeout 6 adb connect "$addr" >/dev/null 2>&1 || true
+    adb devices 2>/dev/null | grep -q "^$addr[[:space:]]*device" && break
+    sleep 1
+  done
+  if ! adb devices 2>/dev/null | grep -q "^$addr[[:space:]]*device" \
+     && adb devices 2>/dev/null | grep -q "^$addr[[:space:]]*unauthorized"; then
+    say "Ketuk 'Izinkan' pada dialog debugging di layar HP (menunggu sampai ${WIRELESS_WAIT} dtk)..."
+    for ((i = 0; i < WIRELESS_WAIT; i++)); do
+      sleep 1
+      adb devices 2>/dev/null | grep -q "^$addr[[:space:]]*device" && break
+    done
+  fi
+  if ! adb devices 2>/dev/null | grep -q "^$addr[[:space:]]*device"; then
+    timeout 6 adb -s "$usb" usb >/dev/null 2>&1 || true   # kembalikan ke USB bila gagal
+    die "Gagal terhubung ke $addr. Pastikan HP ($ip) & PC di jaringan yang sama dan izin debugging diterima di layar HP."
+  fi
+
+  remember_wifi "$addr"
+  touch "$PREFER_WIFI"; rm -f "$NO_AUTO_WIFI"
+  say "ADB nirkabel aktif: $addr — kabel USB boleh dicabut."
+
+  if [ "$was_running" -eq 1 ]; then
+    SERIAL=""
+    cmd_start "$last_cam" "$last_size"
+  else
+    say "Jalankan 'hp-kamera start' untuk mulai mengirim kamera lewat Wi-Fi."
+  fi
+}
+
+cmd_wifi_off() {
+  local web was_running=0 last_cam last_size usb
+  touch "$NO_AUTO_WIFI"
+  rm -f "$PREFER_WIFI"
+  web="$(adb_online | grep ':' | head -n 1)"
+  if [ -n "$(stream_pids)" ]; then
+    was_running=1
+    read -r last_cam last_size < <(cat "$ARGS_FILE" 2>/dev/null || echo "$DEFAULT_CAM $DEFAULT_SIZE")
+    stop_stream
+  fi
+  if [ -z "$web" ]; then
+    say "ADB nirkabel tidak sedang aktif (pindah-otomatis ke Wi-Fi dimatikan)."
+    return 0
+  fi
+  timeout 6 adb -s "$web" usb >/dev/null 2>&1 || true
+  sleep 2
+  if [ "$was_running" -eq 1 ]; then
+    usb="$(adb_online | grep -v ':' | head -n 1)"
+    if [ -n "$usb" ]; then
+      SERIAL=""
+      cmd_start "$last_cam" "$last_size"
+    else
+      say "ADB kembali ke mode USB, tapi HP USB tidak terdeteksi. Sambungkan kabel lalu jalankan: hp-kamera start"
+    fi
+  else
+    say "ADB kembali ke mode USB (pindah-otomatis ke Wi-Fi dimatikan; aktifkan lagi dengan: hp-kamera wifi on)."
+  fi
+}
+
+# Pasangkan HP Android 11+ lewat Mode debugging nirkabel (tanpa kabel USB).
+# Setelah pairing, HP langsung diingat & dipakai seperti perangkat nirkabel biasa.
+cmd_pair() {
+  local host="${1:-}" code="${2:-}" out svc connected=0
+  if [ -z "$host" ]; then
+    host="$(timeout 5 adb mdns services 2>/dev/null | awk '/_adb-tls-pairing/ && $NF ~ /:[0-9]+$/ {print $NF}' | head -n 1)"
+    [ -n "$host" ] || die "HP dalam mode 'Wireless debugging' tidak ditemukan otomatis.
+  Di HP: Setelan > Sistem > Opsi pengembang > Debugging nirkabel (aktifkan); pastikan HP & PC di Wi-Fi yang sama.
+  Atau jalankan: hp-kamera pair <ip:port> <kode-pairing>"
+  fi
+  if [ -z "$code" ]; then
+    if [ -t 0 ]; then
+      printf 'Kode pairing dari layar HP: ' >&2
+      read -r code
+    else
+      die "Sertakan kode pairing: hp-kamera pair <ip:port> <kode>"
+    fi
+  fi
+  [ -n "$code" ] || die "Kode pairing kosong."
+  say "Memasangkan dengan $host ..."
+  out="$(timeout 20 adb pair "$host" "$code" 2>&1 || true)"
+  printf '%s\n' "$out" | sed 's/^/  /'
+  case "$out" in
+    *"Successfully paired"*) ;;
+    *) die "Pairing gagal. Samakan kode & alamat dengan yang tertera di layar HP (Debugging nirkabel)." ;;
+  esac
+  sleep 1
+  while IFS= read -r svc; do
+    [ -n "$svc" ] || continue
+    timeout 6 adb connect "$svc" >/dev/null 2>&1 || true
+    if adb devices 2>/dev/null | grep -q "^$svc[[:space:]]*device"; then
+      remember_wifi "$svc"; touch "$PREFER_WIFI"; rm -f "$NO_AUTO_WIFI"
+      connected=1
+      say "Terpasang & tersambung nirkabel: $svc"
+      break
+    fi
+  done < <(timeout 6 adb mdns services 2>/dev/null | awk '/_adb-tls-connect/ && $NF ~ /:[0-9]+$/ {print $NF}' | sort -u)
+  if [ "$connected" -eq 0 ]; then
+    say "Pairing berhasil. Jalankan 'hp-kamera start' (mode otomatis juga akan menyambung sendiri)."
+  fi
+}
+
+# ---------- mode otomatis (systemd --user) ----------
+
+cmd_auto() {
+  local act="${1:-status}" unit_dir="$HOME/.config/systemd/user" unit="$HOME/.config/systemd/user/$SERVICE_NAME"
+  case "$act" in
+    on|start)
+      mkdir -p "$unit_dir"
+      cat >"$unit" <<EOF
+[Unit]
+Description=HP Kamera — deteksi HP otomatis (USB/Wi-Fi) & kamera eksternal siap pakai
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=$HOME/.local/bin/hp-kamera daemon
+Restart=always
+RestartSec=3
+Environment=HP_KAMERA_WAIT=0
+Environment=HP_KAMERA_NO_NOTIFY=1
+
+[Install]
+WantedBy=default.target
+EOF
+      systemctl --user daemon-reload
+      systemctl --user enable "$SERVICE_NAME" >/dev/null 2>&1 || true
+      systemctl --user restart "$SERVICE_NAME"
+      rm -f "$PAUSED_FILE"
+      say "Mode otomatis AKTIF — begitu HP terdeteksi (USB atau Wi-Fi), kamera HP langsung dipakai sebagai 'HP Kamera'."
+      ;;
+    off|stop)
+      systemctl --user disable --now "$SERVICE_NAME" >/dev/null 2>&1 || true
+      say "Mode otomatis dimatikan."
+      ;;
+    status)
+      if systemctl --user is-enabled --quiet "$SERVICE_NAME" 2>/dev/null; then
+        echo "Mode otomatis : AKTIF (systemd user: $SERVICE_NAME)"
+      else
+        echo "Mode otomatis : mati (aktifkan: hp-kamera auto on)"
+      fi
+      if systemctl --user is-active --quiet "$SERVICE_NAME" 2>/dev/null; then
+        echo "Layanan daemon: berjalan"
+      else
+        echo "Layanan daemon: tidak berjalan"
+      fi
+      ;;
+    *) usage >&2; exit 2 ;;
+  esac
+}
+
+# Loop daemon: deteksi HP (USB / Wi-Fi) dan langsung nyalakan stream kamera.
+cmd_daemon() {
+  trap 'exit 0' TERM INT
+  local cam size tries=0 state="init" was_running=0
+  read -r cam size < <(cat "$ARGS_FILE" 2>/dev/null || echo "$DEFAULT_CAM $DEFAULT_SIZE")
+  [ -n "${cam:-}" ] || cam="$DEFAULT_CAM"; [ -n "${size:-}" ] || size="$DEFAULT_SIZE"
+  logd "daemon mulai (kamera=$cam ukuran=$size)"
+  while :; do
+    if [ -f "$PAUSED_FILE" ]; then
+      sleep 2; continue
+    fi
+    if [ -n "$(stream_pids)" ]; then
+      if [ "$state" != "active" ]; then state="active"; fi
+      # Stream sempat dimulai saat HP terkunci: begitu layar dibuka, segarkan stream.
+      if [ -f "$LOCKED_MARKER" ] && [ -n "$(adb_online)" ]; then
+        SERIAL="$(pick_serial)"
+        if [ -n "$SERIAL" ] && ! phone_locked; then
+          logd "layar HP terbuka — mulai ulang stream kamera"
+          ( HP_KAMERA_WAIT=0 HP_KAMERA_SCAN=0 HP_KAMERA_NO_NOTIFY=1 cmd_start "$cam" "$size" ) >>"$DAEMON_LOG" 2>&1 || true
+        fi
+      fi
+      sleep 2; continue
+    fi
+
+    # HP terdeteksi tapi belum diizinkan (HP baru / kunci RSA baru): minta ketuk "Izinkan".
+    if [ -z "$(adb_online)" ] && [ -n "$(adb_unauth)" ]; then
+      if [ "$state" != "unauthorized" ]; then
+        state="unauthorized"
+        logd "HP menunggu izin debugging (unauthorized)"
+        notify-send -a "HP Kamera" "Izinkan debugging di HP" "HP terdeteksi — buka layar HP lalu ketuk 'Izinkan' pada dialog debugging." >/dev/null 2>&1 || true
+      fi
+      sleep 2; continue
+    fi
+
+    # 1) Deteksi HP: USB dulu (gratis), lalu alamat tersimpan/mDNS tiap putaran, scan LAN berkala.
+    if [ -z "$(adb_online)" ]; then
+      tries=$((tries + 1))
+      if [ "$tries" -eq 1 ] || [ $((tries % 6)) -eq 0 ]; then
+        ( try_saved_and_mdns; [ -n "$(adb_online)" ] || try_lan_scan ) >/dev/null 2>&1 || true
+      fi
+    else
+      tries=0
+    fi
+
+    # 2) Ada HP → langsung nyalakan kamera lewat jalur normal (termasuk pindah otomatis ke Wi-Fi).
+    if [ -n "$(adb_online)" ]; then
+      if ( HP_KAMERA_WAIT=0 HP_KAMERA_SCAN=0 HP_KAMERA_NO_NOTIFY=1 cmd_start "$cam" "$size" ) >>"$DAEMON_LOG" 2>&1; then
+        if [ "$state" != "active" ]; then
+          state="active"
+          logd "stream aktif"
+          notify-send -a "HP Kamera" "HP Kamera siap" "Kamera eksternal aktif — pilih 'HP Kamera' di Zoom/Chrome/Meet." >/dev/null 2>&1 || true
+        fi
+      else
+        if [ "$state" != "waiting" ]; then
+          state="waiting"
+          logd "HP terdeteksi tapi stream belum bisa dimulai (menunggu izin/unlock?)"
+        fi
+      fi
+    else
+      if [ "$state" = "active" ]; then
+        notify-send -a "HP Kamera" "HP Kamera terputus" "Menunggu HP tersambung lagi (USB atau Wi-Fi)..." >/dev/null 2>&1 || true
+        logd "HP terputus"
+      fi
+      state="waiting"
+    fi
+    sleep 2
+  done
+}
+
+# Simpan pilihan kamera/ukuran sebagai default tanpa langsung memulai stream.
+cmd_preset() {
+  local cam="${1:-}" size="${2:-}" cur_cam cur_size
+  read -r cur_cam cur_size < <(cat "$ARGS_FILE" 2>/dev/null || echo "$DEFAULT_CAM $DEFAULT_SIZE")
+  [ -n "${cur_cam:-}" ] || cur_cam="$DEFAULT_CAM"
+  [ -n "${cur_size:-}" ] || cur_size="$DEFAULT_SIZE"
+  if [ -n "$cam" ]; then
+    case "$cam" in
+      belakang|back|0) cam="belakang" ;;
+      depan|front|1)   cam="depan" ;;
+      [0-9]*)          ;;
+      *) die "Kamera tidak dikenal: $cam (pakai: depan | belakang)" ;;
+    esac
+  else
+    cam="$cur_cam"
+  fi
+  if [ -n "$size" ]; then
+    [[ "$size" =~ ^[0-9]+x[0-9]+$ ]] || die "Ukuran tidak valid: $size (contoh: 1280x720)"
+  else
+    size="$cur_size"
+  fi
+  printf '%s %s\n' "$cam" "$size" >"$ARGS_FILE"
+  echo "Default kamera: $cam ($size)"
+}
+
+# Status terstruktur (JSON) untuk aplikasi panel/GTK.
+cmd_status_json() {
+  local connected=false unauth=false serial="" mode="none" model="" locked="unknown"
+  local stream_active=false dev_exists=false auto_enabled=false auto_active=false paused=false
+  local online unauths fmt="" pids="" cam="" size="" known_wifi=""
+
+  online="$(adb_online)"
+  unauths="$(adb_unauth)"
+  if [ -n "$online" ]; then
+    connected=true
+    serial="$(pick_serial)"
+    SERIAL="$serial"
+    if is_wireless "$serial"; then mode="wifi"; else mode="usb"; fi
+    model="$(A shell getprop ro.product.model 2>/dev/null | tr -d '\r')"
+    if phone_locked; then locked="true"; else locked="false"; fi
+  elif [ -n "$unauths" ]; then
+    unauth=true
+  fi
+
+  read -r cam size < <(cat "$ARGS_FILE" 2>/dev/null || echo "$DEFAULT_CAM $DEFAULT_SIZE")
+  [ -n "${cam:-}" ] || cam="$DEFAULT_CAM"
+  [ -n "${size:-}" ] || size="$DEFAULT_SIZE"
+
+  pids="$(stream_pids | tr '\n' ' ')"
+  [ -n "${pids// /}" ] && stream_active=true
+
+  if [ -e "$DEV" ]; then
+    dev_exists=true
+    fmt="$(v4l2-ctl -d "$DEV" --get-fmt-video 2>/dev/null | grep -E 'Width/Height|Pixel Format' \
+      | sed -E 's/^[[:space:]]*[^:]+:[[:space:]]*//' | paste -sd ', ' -)"
+  fi
+
+  if [ -f "$HOME/.config/systemd/user/$SERVICE_NAME" ] \
+     && systemctl --user is-enabled --quiet "$SERVICE_NAME" 2>/dev/null; then
+    auto_enabled=true
+  fi
+  if systemctl --user is-active --quiet "$SERVICE_NAME" 2>/dev/null; then
+    auto_active=true
+  fi
+  [ -f "$PAUSED_FILE" ] && paused=true
+  [ -s "$WIFI_FILE" ] && known_wifi="$(paste -sd ' ' - <"$WIFI_FILE" | tr -d '\r')"
+
+  HPJ_VERSION="$VERSION" HPJ_DEV="$DEV" HPJ_CONNECTED="$connected" HPJ_UNAUTH="$unauth" \
+  HPJ_SERIAL="$serial" HPJ_MODE="$mode" HPJ_MODEL="$model" HPJ_LOCKED="$locked" \
+  HPJ_STREAM_ACTIVE="$stream_active" HPJ_PIDS="$pids" HPJ_CAMERA="$cam" HPJ_SIZE="$size" \
+  HPJ_FORMAT="$fmt" HPJ_DEV_EXISTS="$dev_exists" HPJ_AUTO_ENABLED="$auto_enabled" \
+  HPJ_AUTO_ACTIVE="$auto_active" HPJ_PAUSED="$paused" HPJ_KNOWN_WIFI="$known_wifi" \
+  HPJ_STATE_DIR="$STATE_DIR" HPJ_LOG_FILE="$LOG_FILE" HPJ_SERVICE="$SERVICE_NAME" \
+  python3 - <<'PY'
+import json, os
+e = os.environ
+def flag(k):
+    return e.get(k) == "true"
+print(json.dumps({
+    "version": e.get("HPJ_VERSION", ""),
+    "device": {
+        "path": e.get("HPJ_DEV", ""),
+        "label": "HP_Kamera",
+        "exists": flag("HPJ_DEV_EXISTS"),
+        "format": e.get("HPJ_FORMAT", ""),
+    },
+    "adb": {
+        "connected": flag("HPJ_CONNECTED"),
+        "unauthorized": flag("HPJ_UNAUTH"),
+        "serial": e.get("HPJ_SERIAL", ""),
+        "mode": e.get("HPJ_MODE", "none"),
+        "model": e.get("HPJ_MODEL", ""),
+        "locked": (None if e.get("HPJ_LOCKED") == "unknown" else flag("HPJ_LOCKED")),
+        "known_wifi": e.get("HPJ_KNOWN_WIFI", "").split(),
+    },
+    "stream": {
+        "active": flag("HPJ_STREAM_ACTIVE"),
+        "pids": [int(x) for x in e.get("HPJ_PIDS", "").split() if x.isdigit()],
+        "camera": e.get("HPJ_CAMERA", ""),
+        "size": e.get("HPJ_SIZE", ""),
+    },
+    "auto": {
+        "service": e.get("HPJ_SERVICE", ""),
+        "enabled": flag("HPJ_AUTO_ENABLED"),
+        "active": flag("HPJ_AUTO_ACTIVE"),
+        "paused": flag("HPJ_PAUSED"),
+    },
+    "state_dir": e.get("HPJ_STATE_DIR", ""),
+    "log_file": e.get("HPJ_LOG_FILE", ""),
+}, ensure_ascii=False))
+PY
+}
+
+cmd_status() {
+  local pids serial mode
+  echo "Perangkat virtual : $DEV"
+  if [ -n "$(adb_online)" ]; then
+    serial="$(pick_serial)"
+    SERIAL="$serial"
+    mode="USB"; is_wireless "$serial" && mode="Wi-Fi (nirkabel)"
+    echo "HP (ADB)          : terhubung via $mode ($serial, $(A shell getprop ro.product.model 2>/dev/null | tr -d '\r'))"
+  elif [ -n "$(adb_unauth)" ]; then
+    echo "HP (ADB)          : menunggu izin (unauthorized) — ketuk 'Izinkan' di layar HP"
+  else
+    echo "HP (ADB)          : TIDAK terdeteksi"
+  fi
+  if [ -s "$WIFI_FILE" ]; then
+    echo "Wi-Fi ADB dikenal  : $(paste -sd ' ' - <"$WIFI_FILE" | tr -d '\r')"
+  fi
+  if [ -f "$HOME/.config/systemd/user/$SERVICE_NAME" ] && systemctl --user is-active --quiet "$SERVICE_NAME" 2>/dev/null; then
+    if [ -f "$PAUSED_FILE" ]; then
+      echo "Mode otomatis     : AKTIF (sedang dijeda oleh 'hp-kamera stop')"
+    else
+      echo "Mode otomatis     : AKTIF (daemon berjalan)"
+    fi
+  elif [ -f "$HOME/.config/systemd/user/$SERVICE_NAME" ] && systemctl --user is-enabled --quiet "$SERVICE_NAME" 2>/dev/null; then
+    echo "Mode otomatis     : AKTIF (daemon tidak berjalan)"
+  else
+    echo "Mode otomatis     : mati (aktifkan: hp-kamera auto on)"
+  fi
+  pids="$(stream_pids | tr '\n' ' ')"
+  if [ -n "${pids// /}" ]; then
+    echo "Stream kamera     : AKTIF (pid ${pids% })"
+  else
+    echo "Stream kamera     : tidak aktif"
+  fi
+  if [ -e "$DEV" ]; then
+    local fmt
+    fmt="$(v4l2-ctl -d "$DEV" --get-fmt-video 2>/dev/null | grep -E 'Width/Height|Pixel Format' \
+      | sed -E 's/^[[:space:]]*[^:]+:[[:space:]]*//' | paste -sd ', ' -)"
+    echo "Format video      : ${fmt:--}"
+  else
+    echo "Format video      : - (modul v4l2loopback belum dimuat)"
+  fi
+  if [ -n "$(adb_online)" ]; then
+    if phone_locked; then
+      echo "Layar HP          : TERKUNCI (kamera akan hitam, buka kunci dulu)"
+    else
+      echo "Layar HP          : terbuka"
+    fi
+  fi
+}
+
+case "${1:-}" in
+  start)  shift; cmd_start "$@" ;;
+  stop)   cmd_stop ;;
+  wifi)
+    shift
+    case "${1:-on}" in
+      on|aktif)      cmd_wifi_on ;;
+      off|mati)      cmd_wifi_off ;;
+      *) usage >&2; exit 2 ;;
+    esac
+    ;;
+  pair)
+    shift
+    cmd_pair "$@" ;;
+  preset)
+    shift
+    cmd_preset "$@" ;;
+  auto)
+    shift
+    cmd_auto "${1:-status}" ;;
+  daemon) cmd_daemon ;;
+  status)
+    shift
+    case "${1:-}" in
+      --json|json) cmd_status_json ;;
+      *) cmd_status ;;
+    esac
+    ;;
+  version|--version|-V) echo "hp-kamera $VERSION" ;;
+  ""|-h|--help|help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

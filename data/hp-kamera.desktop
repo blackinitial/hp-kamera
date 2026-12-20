@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=HP Kamera
+GenericName=Kamera Eksternal HP
+Comment=Kendalikan kamera HP Android dari panel top bar
+Exec=hp-kamera-app
+Icon=hp-kamera
+Terminal=false
+Categories=AudioVideo;Video;
+Keywords=camera;webcam;android;hp;scrcpy;
+StartupNotify=false
+X-GNOME-UsesNotifications=true

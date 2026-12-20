@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=HP Kamera (Panel)
+Comment=Panel kontrol kamera HP di top bar
+Exec=hp-kamera-app --tray
+Icon=hp-kamera
+Terminal=false
+X-GNOME-Autostart-enabled=true
+NoDisplay=true

@@ -1,0 +1,138 @@
+# Panduan Instalasi
+
+Dokumen ini menjelaskan pemasangan lengkap HP Kamera di Ubuntu 24.04 (GNOME 46 Wayland). Sebagian besar langkah hanya perlu sekali per pengguna.
+
+## 1. Dependensi sistem
+
+```bash
+sudo apt update
+sudo apt install -y \
+  python3-gi gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1 \
+  android-tools-adb v4l2loopback-dkms v4l2loopback-utils \
+  xdg-utils
+```
+
+Keterangan:
+
+| Paket | Kegunaan |
+|---|---|
+| `python3-gi`, `gir1.2-gtk-3.0` | Jendela kontrol GTK 3 |
+| `gir1.2-ayatanaappindicator3-0.1` | Ikon & menu di panel top bar |
+| `android-tools-adb` | Deteksi dan koneksi HP (USB/Wi-Fi) |
+| `v4l2loopback-dkms`, `v4l2loopback-utils` | Kamera virtual `/dev/video10` berlabel `HP_Kamera` |
+
+Ikon top bar membutuhkan ekstensi GNOME *Ubuntu AppIndicators* (`ubuntu-appindicators@ubuntu.com`), yang aktif secara bawaan di Ubuntu. Untuk distro GNOME lain pasang ekstensi *AppIndicator and KStatusNotifierItem Support*.
+
+## 2. scrcpy ≥ 2.0
+
+Paket `scrcpy` di repositori Ubuntu 24.04 masih versi 1.25 dan **tidak** mendukung `--video-source=camera`. Pasang rilis resmi scrcpy (proyek ini memakai 5.1):
+
+```bash
+mkdir -p ~/.local/opt
+# Unduh scrcpy-linux-x86_64-v5.1.tar.gz dari https://github.com/Genymobile/scrcpy/releases
+tar -xzf scrcpy-linux-x86_64-v5.1.tar.gz -C ~/.local/opt
+mkdir -p ~/.local/bin
+ln -sf ~/.local/opt/scrcpy-linux-x86_64-v5.1/scrcpy ~/.local/bin/scrcpy
+```
+
+Backend mencari scrcpy di `~/.local/opt/scrcpy-linux-x86_64-v5.1/scrcpy` lalu di `PATH`. Untuk lokasi lain, set `HP_KAMERA_SCRCPY=/path/ke/scrcpy`.
+
+## 3. Kamera virtual v4l2loopback
+
+Backend memakai `/dev/video10` dengan label `HP_Kamera` secara default. Konfigurasi persisten (bertahan setelah reboot) yang dipakai mesin pengembangan:
+
+```bash
+sudo tee /etc/modprobe.d/v4l2loopback.conf >/dev/null <<'EOF'
+options v4l2loopback video_nr=10 card_label="HP_Kamera" exclusive_caps=1
+EOF
+sudo tee /etc/modules-load.d/v4l2loopback.conf >/dev/null <<'EOF'
+v4l2loopback
+EOF
+sudo modprobe v4l2loopback
+```
+
+Agar perangkat bisa dibuka pengguna biasa tanpa root, beri aturan udev berikut:
+
+```bash
+sudo tee /etc/udev/rules.d/99-hp-kamera.rules >/dev/null <<'EOF'
+SUBSYSTEM=="video4linux", KERNEL=="video10", TAG+="uaccess"
+EOF
+sudo udevadm control --reload-rules
+sudo udevadm trigger --subsystem-match=video4linux
+```
+
+Alternatif cepat tanpa reboot (sampai modul dimuat ulang):
+
+```bash
+sudo setfacl -m u:$USER:rw- /dev/video10
+```
+
+Verifikasi:
+
+```bash
+v4l2-ctl --list-devices
+v4l2-ctl -d /dev/video10 --info | grep -E 'Card type|Name'
+```
+
+Perangkat harus muncul sebagai `HP_Kamera`. Jika nomor video bentrok dengan kamera internal, ubah `video_nr` dan set `HP_KAMERA_DEV=/dev/videoN` saat menjalankan backend/aplikasi.
+
+## 4. Pemasangan HP Kamera
+
+Dari akar repositori:
+
+```bash
+./install.sh
+```
+
+Pemasangan menyalin berkas ke `~/.local` milik pengguna (tanpa sudo) dan membuat:
+
+- `~/.local/bin/hp-kamera` — backend CLI
+- `~/.local/bin/hp-kamera-app` — pembungkus aplikasi (menjalankan `python3` pada `~/.local/lib/hp-kamera/hp_kamera_app.py`)
+- `~/.local/lib/hp-kamera/` — kode aplikasi & `style.css`
+- `~/.local/share/applications/hp-kamera.desktop` — launcher menu aplikasi
+- `~/.local/share/icons/hicolor/scalable/{apps,status}/hp-kamera*.svg` — ikon
+- `~/.config/autostart/hp-kamera-app.desktop` — menjalankan ikon top bar saat login
+- `~/Desktop/hp-kamera.desktop` — shortcut desktop (bila folder Desktop ada)
+
+Opsional, instal ke prefix lain:
+
+```bash
+PREFIX=/path/lain ./install.sh
+```
+
+Gunakan `make install` sebagai alias `./install.sh`.
+
+## 5. Menjalankan
+
+```bash
+hp-kamera-app --tray &
+```
+
+Atau buka **HP Kamera** dari menu aplikasi. Karena autostart sudah dipasang, ikon kamera juga muncul otomatis di top bar pada login berikutnya. Autostart bisa dimatikan dari switch **Jalankan panel saat login** di jendela kontrol.
+
+Menjalankan backend tanpa aplikasi:
+
+```bash
+hp-kamera auto on      # daemon otomatis (disarankan)
+hp-kamera status
+```
+
+## 6. Mencabut pemasangan
+
+```bash
+./uninstall.sh           # menyimpan state/log di ~/.local/state/hp-kamera
+./uninstall.sh --purge   # menghapus juga state/log
+```
+
+Skrip menghentikan aplikasi panel, menonaktifkan layanan `hp-kamera-auto.service`, menghentikan stream, lalu menghapus berkas yang dipasang. Konfigurasi `/etc` (modul `v4l2loopback`) dan `scrcpy` tidak disentuh.
+
+## Variabel lingkungan
+
+| Variabel | Default | Fungsi |
+|---|---|---|
+| `HP_KAMERA_DEV` | `/dev/video10` | Perangkat kamera virtual |
+| `HP_KAMERA_SCRCPY` | `~/.local/opt/scrcpy-linux-x86_64-v5.1/scrcpy` lalu `PATH` | Lokasi biner scrcpy |
+| `HP_KAMERA_SERIAL` | otomatis | Pilih serial ADB tertentu bila ada beberapa HP |
+| `HP_KAMERA_WAIT` | `20` | Detik menunggu HP muncul saat `start` |
+| `HP_KAMERA_NO_NOTIFY` | `0` | Set `1` untuk mematikan notifikasi desktop |
+| `HP_KAMERA_BIN` | dicari di `PATH` lalu `~/.local/bin/hp-kamera` | Backend yang dipakai aplikasi panel |
