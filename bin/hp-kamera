@@ -9,7 +9,7 @@
 #  - Mode otomatis (hp-kamera auto on): daemon systemd --user yang langsung menyalakan
 #    kamera begitu HP terdeteksi, sehingga "HP Kamera" selalu siap dipakai.
 set -u
-VERSION="1.0.0"
+VERSION="1.1.0"
 
 DEV="${HP_KAMERA_DEV:-/dev/video10}"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/hp-kamera"
@@ -329,6 +329,8 @@ free_phone_camera() {
       *camera*|*Camera*) A shell am force-stop "$pkg" >/dev/null 2>&1 || true ;;
     esac
   done
+  # Buang server scrcpy yatim dari sesi sebelumnya yang masih memegang kamera.
+  A shell 'ps -A -o PID,ARGS 2>/dev/null | grep "[c]om.genymobile.scrcpy.Server" | while read -r p _; do kill "$p" 2>/dev/null || true; done; true' >/dev/null 2>&1 || true
   sleep 0.5
 }
 
@@ -439,8 +441,9 @@ cmd_start() {
     echo "$pid" >"$PID_FILE"
 
     # Tunggu sampai scrcpy benar-benar mulai menulis ke perangkat v4l2.
+    # Membuka kamera di HP bisa memakan 5-15 detik (terutama via Wi-Fi).
     ok=0
-    for ((i = 0; i < 30; i++)); do
+    for ((i = 0; i < 150; i++)); do
       grep -q "v4l2 sink started" "$LOG_FILE" 2>/dev/null && { ok=1; break; }
       kill -0 "$pid" 2>/dev/null || break
       sleep 0.2
@@ -781,6 +784,7 @@ cmd_status_json() {
   local connected=false unauth=false serial="" mode="none" model="" locked="unknown"
   local stream_active=false dev_exists=false auto_enabled=false auto_active=false paused=false
   local online unauths fmt="" pids="" cam="" size="" known_wifi=""
+  local active_size="" active_camera="" cmdline="" csize="" ccam=""
 
   online="$(adb_online)"
   unauths="$(adb_unauth)"
@@ -802,6 +806,25 @@ cmd_status_json() {
   pids="$(stream_pids | tr '\n' ' ')"
   [ -n "${pids// /}" ] && stream_active=true
 
+  # Ukuran & kamera yang benar-benar dipakai proses scrcpy (bisa berbeda dari
+  # pilihan tersimpan bila HP tidak mendukung ukuran itu lalu fallback).
+  if [ "$stream_active" = true ]; then
+    for pid in $pids; do
+      [ -r "/proc/$pid/cmdline" ] || continue
+      cmdline="$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null || true)"
+      csize="$(printf '%s' "$cmdline" | sed -n 's/.*--camera-size=\([0-9][0-9]*x[0-9][0-9]*\).*/\1/p')"
+      ccam="$(printf '%s' "$cmdline" | sed -n 's/.*--camera-id=\([^ ]*\).*/\1/p')"
+      [ -n "$csize" ] && active_size="$csize"
+      case "$ccam" in
+        1) active_camera="depan" ;;
+        0) active_camera="belakang" ;;
+        "") ;;
+        *) active_camera="$ccam" ;;
+      esac
+      [ -n "$active_size" ] && break
+    done
+  fi
+
   if [ -e "$DEV" ]; then
     dev_exists=true
     fmt="$(v4l2-ctl -d "$DEV" --get-fmt-video 2>/dev/null | grep -E 'Width/Height|Pixel Format' \
@@ -821,6 +844,7 @@ cmd_status_json() {
   HPJ_VERSION="$VERSION" HPJ_DEV="$DEV" HPJ_CONNECTED="$connected" HPJ_UNAUTH="$unauth" \
   HPJ_SERIAL="$serial" HPJ_MODE="$mode" HPJ_MODEL="$model" HPJ_LOCKED="$locked" \
   HPJ_STREAM_ACTIVE="$stream_active" HPJ_PIDS="$pids" HPJ_CAMERA="$cam" HPJ_SIZE="$size" \
+  HPJ_ACTIVE_SIZE="$active_size" HPJ_ACTIVE_CAMERA="$active_camera" \
   HPJ_FORMAT="$fmt" HPJ_DEV_EXISTS="$dev_exists" HPJ_AUTO_ENABLED="$auto_enabled" \
   HPJ_AUTO_ACTIVE="$auto_active" HPJ_PAUSED="$paused" HPJ_KNOWN_WIFI="$known_wifi" \
   HPJ_STATE_DIR="$STATE_DIR" HPJ_LOG_FILE="$LOG_FILE" HPJ_SERVICE="$SERVICE_NAME" \
@@ -851,6 +875,8 @@ print(json.dumps({
         "pids": [int(x) for x in e.get("HPJ_PIDS", "").split() if x.isdigit()],
         "camera": e.get("HPJ_CAMERA", ""),
         "size": e.get("HPJ_SIZE", ""),
+        "active_camera": e.get("HPJ_ACTIVE_CAMERA", ""),
+        "active_size": e.get("HPJ_ACTIVE_SIZE", ""),
     },
     "auto": {
         "service": e.get("HPJ_SERVICE", ""),

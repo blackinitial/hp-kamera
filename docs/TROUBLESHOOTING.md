@@ -44,6 +44,21 @@ tail -n 30 ~/.local/state/hp-kamera/daemon.log
 - Tutup pemakainya, lalu dari panel klik **Hentikan Kamera** kemudian **Mulai Kamera** (atau `hp-kamera stop && hp-kamera start`).
 - Ini bukan bug permanen pada SSCASN; setelah stream bersih, halaman dapat membuka kamera lagi.
 
+## Pratinjau kamera tidak tampil / macet di "Menyambungkan pratinjau"
+
+- **Gejala:** pil status menunjukkan `MENYAMBUNGKAN` berkepanjangan, atau area pratinjau menampilkan `Pratinjau tidak tersedia`.
+- Pastikan paket pratinjau terpasang: `gir1.2-gstreamer-1.0`, `gstreamer1.0-plugins-base`, `gstreamer1.0-plugins-good`. Uji cepat:
+  ```bash
+  gst-inspect-1.0 v4l2src
+  gst-inspect-1.0 appsink
+  ```
+  Jika ada yang tidak ditemukan, pasang paket di atas lalu jalankan ulang `hp-kamera-app --tray`.
+- Periksa apakah stream benar-benar aktif dan perangkat ada: `hp-kamera status` dan `v4l2-ctl -d /dev/video10 --get-fmt-video`. Jika `Stream kamera: tidak aktif`, pilih **Mulai Kamera** atau periksa `scrcpy.log`.
+- Pratinjau punya watchdog yang otomatis mencoba ulang tiap ±0,7 detik. Jika `scrcpy` sedang memulai ulang kamera (mis. setelah ganti resolusi), tunggu beberapa detik sampai frame kembali.
+- Jika HP sangat lambat membuka kamera (mis. memori HP penuh atau banyak aplikasi latar), tutup aplikasi di HP lalu coba lagi. Backend kini menunggu sampai 30 detik untuk `scrcpy` membuka sink v4l2.
+- Jika `scrcpy.log` berisi `Camera capture failed` / `Camera error` berulang, kemungkinan ada aplikasi kamera lain atau server scrcpy yatim yang memegang kamera; `hp-kamera stop && hp-kamera start` akan membersihkan server lama. Bila tetap gagal, restart HP.
+- Tanpa `python3-pil` pratinjau tetap tampil (tanpa sudut membulat); pasang untuk tampilan terbaik.
+
 ## Ikon tidak muncul di top bar
 
 - Pastikan ekstensi Ubuntu AppIndicators aktif: `gnome-extensions list --enabled | grep appindicators`.

@@ -1,137 +1,432 @@
-/* Gaya panel kontrol HP Kamera (GTK 3) — tema gelap yang serasi dengan Yaru Dark */
+/* HP Kamera — gaya jendela kontrol (GTK 3, tema gelap "deep slate") */
+
 window.hp-window {
-  background-color: #1f1f22;
-  color: #f2f2f5;
+  background-color: #0d0f14;
+  color: #eef1f6;
 }
-window.hp-window headerbar {
-  background-color: #2a2a2f;
+
+window.hp-window headerbar,
+window.hp-window headerbar.hp-header {
+  background-color: #0d0f14;
   background-image: none;
-  border-bottom: 1px solid #383840;
+  border-bottom: 1px solid #1a1f2b;
   box-shadow: none;
-  min-height: 44px;
-  color: #f5f5f7;
+  min-height: 46px;
+  color: #eef1f6;
 }
-window.hp-window headerbar .title {
-  color: #f5f5f7;
+
+.hp-app-title {
+  font-size: 14px;
   font-weight: 700;
+  color: #f5f7fb;
 }
-window.hp-window headerbar .subtitle {
-  color: #b4b4bf;
+
+.hp-app-subtitle {
+  font-size: 11px;
+  color: #8b95a8;
 }
-window.hp-window headerbar button {
-  color: #f2f2f5;
+
+window.hp-window headerbar button,
+window.hp-window headerbar button.titlebutton {
+  color: #cfd6e4;
   background-color: transparent;
   background-image: none;
   border: none;
   box-shadow: none;
+  border-radius: 8px;
+  min-width: 26px;
+  min-height: 26px;
+  transition: background-color 150ms ease, color 150ms ease;
 }
+
 window.hp-window headerbar button:hover {
-  background-color: #3b3b44;
+  background-color: #1c2231;
+  color: #ffffff;
 }
+
 .hp-content {
-  padding: 14px 18px 12px 18px;
+  padding: 16px 18px 18px 18px;
 }
-.hp-card {
-  background-color: #2b2b31;
-  border: 1px solid #3c3c45;
-  border-radius: 14px;
-  padding: 12px 14px;
-  color: #f2f2f5;
-}
-.hp-status-icon {
-  background-color: #34343c;
+
+/* ---------- pesan error ---------- */
+
+.error-bar {
+  background-color: #2a191d;
+  border: 1px solid #5a2c36;
   border-radius: 12px;
-  padding: 8px;
-  color: #c7c7d2;
+  padding: 9px 12px;
+  color: #ffb7c1;
+  font-size: 12px;
 }
-.hp-status-icon.active {
-  background-color: #1b3a2c;
-  color: #74e6a4;
+
+.error-bar image {
+  color: #ff8e9c;
 }
-.hp-status-icon.warning {
-  background-color: #46331c;
-  color: #ffb75c;
+
+/* ---------- panggung pratinjau ---------- */
+
+.preview-stage {
+  background-color: #090b10;
+  background-image: radial-gradient(circle at 50% 42%, #121a2c 0%, #0a0d14 68%);
+  border-radius: 18px;
+  border: 1px solid #1e2433;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
 }
-.hp-status-icon.idle {
-  background-color: #1d3352;
-  color: #82bcff;
+
+.placeholder-badge {
+  min-width: 62px;
+  min-height: 62px;
+  border-radius: 999px;
+  background-color: #151b28;
+  border: 1px solid #263148;
+  color: #93c5fd;
 }
-.hp-status-icon.off {
-  background-color: #33333b;
-  color: #b9b9c6;
+
+.placeholder-badge.muted {
+  background-color: #131720;
+  border-color: #212736;
+  color: #8d97aa;
 }
-.hp-title {
-  font-size: 16.5px;
+
+.placeholder-badge.warn {
+  background-color: #2a2014;
+  border-color: #5a421c;
+  color: #fbbf24;
+}
+
+.placeholder-badge.info {
+  background-color: #132238;
+  border-color: #24446e;
+  color: #7cc4ff;
+}
+
+.placeholder-title {
+  font-size: 17px;
   font-weight: 700;
-  color: #f7f7fa;
+  color: #f3f6fb;
 }
-.hp-subtitle {
+
+.placeholder-subtitle {
   font-size: 12px;
-  color: #b6b6c2;
+  color: #8b95a8;
 }
-.hp-section-title {
-  font-size: 10.5px;
+
+.preview-spinner {
+  color: #60a5fa;
+}
+
+.status-pill {
+  background-color: rgba(9, 12, 19, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 999px;
+  padding: 5px 11px 5px 9px;
+  transition: background-color 200ms ease, border-color 200ms ease;
+}
+
+.pill-label {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #6ee7b7;
+  transition: color 200ms ease;
+}
+
+.pulse-dot {
+  min-width: 8px;
+  min-height: 8px;
+  border-radius: 999px;
+  background-color: #34d399;
+  transition: background-color 200ms ease;
+}
+
+.status-pill.warning {
+  background-color: rgba(32, 22, 9, 0.88);
+  border-color: rgba(251, 191, 36, 0.32);
+}
+
+.status-pill.warning .pill-label {
+  color: #fbbf24;
+}
+
+.status-pill.warning .pulse-dot {
+  background-color: #fbbf24;
+}
+
+.preview-info {
+  background-color: rgba(9, 12, 19, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 13px;
+  padding: 9px 12px;
+}
+
+.info-model {
+  font-size: 12.5px;
   font-weight: 700;
-  color: #9696a5;
-  letter-spacing: 0.5px;
+  color: #f4f7fc;
 }
-.hp-row-label {
-  font-size: 12px;
-  color: #a4a4b2;
+
+.info-detail {
+  font-size: 11px;
+  color: #9aa5b8;
 }
-.hp-row-value {
-  font-size: 12px;
-  font-weight: 600;
-  color: #f0f0f4;
+
+.mode-badge {
+  background-color: rgba(79, 140, 255, 0.16);
+  border: 1px solid rgba(79, 140, 255, 0.35);
+  border-radius: 8px;
+  padding: 3px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #9cc2ff;
 }
-button.hp-main-button {
-  padding: 8px 16px;
+
+/* ---------- tombol utama ---------- */
+
+button.primary-button {
+  border-radius: 13px;
+  padding: 0 18px;
+  min-height: 48px;
+  background-image: none;
+  box-shadow: none;
+  transition: background-color 170ms ease, border-color 170ms ease, color 170ms ease;
+}
+
+button.primary-button.start {
+  background-color: #3b82f6;
+  background-image: linear-gradient(135deg, #3b82f6, #22b8f0);
+  border: 1px solid #4f93ff;
+  color: #ffffff;
+}
+
+button.primary-button.start:hover {
+  background-image: linear-gradient(135deg, #4f8ff8, #33c4f5);
+}
+
+button.primary-button.stop {
+  background-color: #2a171d;
+  border: 1px solid #5a2b37;
+  color: #ffb3bf;
+}
+
+button.primary-button.stop:hover {
+  background-color: #361d25;
+  border-color: #743646;
+}
+
+button.primary-button:disabled {
+  opacity: 0.6;
+}
+
+button.primary-button label {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+button.primary-button.start .spinner {
+  color: #ffffff;
+}
+
+button.primary-button.stop .spinner {
+  color: #ffb3bf;
+}
+
+/* ---------- tile informasi ---------- */
+
+.stat-tile {
+  background-color: #12151d;
+  border: 1px solid #1d2330;
+  border-radius: 13px;
+  padding: 10px 12px;
+}
+
+.stat-title {
+  font-size: 9px;
+  font-weight: 800;
+  color: #6f7b8f;
+}
+
+.stat-value {
   font-size: 13.5px;
   font-weight: 700;
-  border-radius: 10px;
-  background-image: none;
-  box-shadow: none;
+  color: #eef2f8;
 }
-button.hp-main-button.hp-start {
-  background-color: #b34cb3;
-  color: #ffffff;
-  border: 1px solid #b34cb3;
+
+.stat-value.warn {
+  color: #fbbf24;
 }
-button.hp-main-button.hp-start:hover {
-  background-color: #c25cc2;
-  border-color: #c25cc2;
+
+.stat-sub {
+  font-size: 10.5px;
+  color: #7e899c;
 }
-button.hp-main-button.hp-stop {
-  background-color: #47272b;
-  color: #ffa1a8;
-  border: 1px solid #6a3a41;
+
+/* ---------- panel kontrol kanan ---------- */
+
+.side-panel {
+  background-color: #11141c;
+  border: 1px solid #1d2330;
+  border-radius: 18px;
+  padding: 16px;
 }
-button.hp-main-button.hp-stop:hover {
-  background-color: #5a3036;
+
+.section-label {
+  font-size: 9px;
+  font-weight: 800;
+  color: #738096;
 }
-button.hp-main-button:disabled {
-  opacity: 0.5;
+
+.segmented {
+  background-color: #0b0e14;
+  border: 1px solid #1c2230;
+  border-radius: 12px;
+  padding: 3px;
 }
-.hp-error-bar {
-  background-color: #43262a;
-  border: 1px solid #6d3b42;
-  border-radius: 10px;
-  padding: 8px 12px;
-  color: #ffb3b9;
-  font-size: 12px;
-}
-.hp-footer {
-  color: #8f8f9d;
-  font-size: 11px;
-}
-window.hp-window button.hp-hide-button {
-  color: #c9c9d5;
+
+button.seg-btn {
   background-color: transparent;
   background-image: none;
   border: none;
   box-shadow: none;
-  padding: 4px 8px;
+  border-radius: 9px;
+  padding: 7px 8px;
+  color: #98a3b6;
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: background-color 150ms ease, color 150ms ease;
 }
-window.hp-window button.hp-hide-button:hover {
-  background-color: #34343c;
+
+button.seg-btn:hover {
+  background-color: #171c27;
+  color: #dbe3f0;
+}
+
+button.seg-btn:checked {
+  background-color: #2b5fd9;
+  background-image: linear-gradient(135deg, #3b82f6, #2a8fe8);
+  color: #ffffff;
+}
+
+button.seg-btn:checked:hover {
+  background-color: #3b82f6;
+}
+
+button.seg-btn:disabled {
+  opacity: 0.55;
+}
+
+button.res-chip {
+  background-color: #0d1118;
+  background-image: none;
+  border: 1px solid #1e2532;
+  box-shadow: none;
+  border-radius: 11px;
+  padding: 8px 6px;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+button.res-chip:hover {
+  background-color: #141a25;
+  border-color: #2b3648;
+}
+
+button.res-chip:checked {
+  background-color: #13243f;
+  border-color: #3b82f6;
+}
+
+button.res-chip:disabled {
+  opacity: 0.55;
+}
+
+.res-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: #cbd5e6;
+}
+
+.res-tag {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #728096;
+}
+
+button.res-chip:checked .res-name {
+  color: #8fc1ff;
+}
+
+button.res-chip:checked .res-tag {
+  color: #79aef5;
+}
+
+.hp-divider {
+  background-color: #1c2230;
+  min-height: 1px;
+  border: none;
+  margin: 0 0 14px 0;
+}
+
+.row-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #e3e9f3;
+}
+
+.row-sub {
+  font-size: 10.5px;
+  color: #7e899c;
+}
+
+.side-panel switch {
+  background-color: #232a38;
+  background-image: none;
+  border: 1px solid #2d3648;
+  border-radius: 999px;
+  box-shadow: none;
+  transition: background-color 170ms ease, border-color 170ms ease;
+}
+
+.side-panel switch:checked {
+  background-color: #3b82f6;
+  background-image: none;
+  border-color: #4f93ff;
+}
+
+.side-panel switch slider {
+  background-color: #ffffff;
+  background-image: none;
+  border: none;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  border-radius: 999px;
+}
+
+.hint-card {
+  background-color: #0d1320;
+  border: 1px solid #1c2940;
+  border-radius: 12px;
+  padding: 10px 12px;
+  transition: border-color 180ms ease, background-color 180ms ease;
+}
+
+.hint-card:hover {
+  border-color: #26395a;
+  background-color: #0f1626;
+}
+
+.hint-icon {
+  color: #60a5fa;
+}
+
+.hint-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #dbe6f7;
+}
+
+.hint-body {
+  font-size: 10.5px;
+  color: #7e8ca3;
+}
+
+.side-footer {
+  font-size: 10px;
+  color: #667186;
 }

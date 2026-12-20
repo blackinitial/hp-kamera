@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -15,7 +16,7 @@ from typing import Any, Optional
 
 APP_ID = "id.hpkamera.Control"
 APP_NAME = "HP Kamera"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 AUTOSTART_FILENAME = "hp-kamera-app.desktop"
 
 # (nilai backend, label di UI)
@@ -24,6 +25,15 @@ CAMERAS = [
     ("belakang", "Belakang"),
 ]
 SIZES = ["1280x720", "640x480", "1280x960", "1920x1080"]
+# Label ringkas untuk chip resolusi di jendela kontrol + rasio aspek frame.
+SIZE_PRESETS = {
+    "1280x720": {"name": "720p", "tag": "HD · 16:9", "ratio": 16 / 9},
+    "640x480": {"name": "480p", "tag": "VGA · 4:3", "ratio": 4 / 3},
+    "1280x960": {"name": "960p", "tag": "4:3", "ratio": 4 / 3},
+    "1920x1080": {"name": "1080p", "tag": "FHD · 16:9", "ratio": 16 / 9},
+}
+CAMERA_SHORT = {"depan": "Depan", "belakang": "Belakang"}
+CAMERA_LONG = {"depan": "Depan (selfie)", "belakang": "Belakang"}
 
 ICON_ACTIVE = "hp-kamera-active-symbolic"
 ICON_IDLE = "hp-kamera-symbolic"
@@ -193,6 +203,77 @@ def auto_status_text(status: dict[str, Any]) -> str:
     return "Aktif"
 
 
+def _split_size(size: Optional[str]) -> Optional[tuple[int, int]]:
+    if not size:
+        return None
+    match = re.match(r"^\s*(\d+)\s*[xX]\s*(\d+)\s*$", size)
+    if not match:
+        return None
+    w, h = int(match.group(1)), int(match.group(2))
+    return (w, h) if w > 0 and h > 0 else None
+
+
+def size_ratio(size: Optional[str]) -> float:
+    """Rasio lebar/tinggi untuk ukuran 'LEBARxTINGGI' (default 16:9)."""
+    preset = SIZE_PRESETS.get(size or "")
+    if preset:
+        return float(preset["ratio"])
+    dims = _split_size(size)
+    if dims:
+        return dims[0] / dims[1]
+    return 16 / 9
+
+
+def parse_format_size(fmt: Optional[str]) -> Optional[tuple[int, int]]:
+    """Ambil (lebar, tinggi) dari format v4l2 seperti "640/480,'YU12' ..."."""
+    if not fmt:
+        return None
+    match = re.search(r"(\d+)\s*/\s*(\d+)", fmt)
+    if not match:
+        return None
+    w, h = int(match.group(1)), int(match.group(2))
+    return (w, h) if w > 0 and h > 0 else None
+
+
+def format_summary(fmt: Optional[str]) -> str:
+    """Ringkas format v4l2: "640/480,'YU12' (...)" -> "640×480 · YU12"."""
+    if not fmt or fmt == "-":
+        return "tidak diketahui"
+    match = re.search(r"(\d+)\s*/\s*(\d+)(?:,\s*'([^']+)')?", fmt)
+    if not match:
+        return fmt.strip()
+    text = f"{match.group(1)}×{match.group(2)}"
+    if match.group(3):
+        text += f" · {match.group(3)}"
+    return text
+
+
+def size_preset(size: Optional[str]) -> dict[str, Any]:
+    if size in SIZE_PRESETS:
+        return SIZE_PRESETS[size]
+    return {"name": size or "-", "tag": "", "ratio": size_ratio(size)}
+
+
+def camera_label(camera: Optional[str], short: bool = False) -> str:
+    table = CAMERA_SHORT if short else CAMERA_LONG
+    return table.get(camera or "", camera or "Depan")
+
+
+def state_key(view: dict[str, Any]) -> str:
+    """Kunci halaman placeholder pratinjau saat kamera tidak aktif."""
+    if view.get("active"):
+        return "active"
+    if view.get("unauthorized"):
+        return "unauthorized"
+    if view.get("connected") and view.get("locked"):
+        return "locked"
+    if view.get("connected"):
+        return "idle"
+    if view.get("paused"):
+        return "paused"
+    return "waiting"
+
+
 def device_summary(status: dict[str, Any]) -> str:
     adb = status.get("adb") or {}
     if adb.get("connected"):
@@ -258,6 +339,13 @@ def derive_state(status: dict[str, Any]) -> dict[str, Any]:
             subtitle = "Sambungkan HP lewat USB atau Wi-Fi, lalu klik Mulai Kamera."
 
     fmt = device.get("format") or "-"
+    active_camera = stream.get("active_camera") or stream.get("camera") or "depan"
+    active_size = stream.get("active_size") or stream.get("size") or "1280x720"
+    fmt_dims = parse_format_size(fmt)
+    if fmt_dims:
+        frame_ratio = fmt_dims[0] / fmt_dims[1]
+    else:
+        frame_ratio = size_ratio(active_size)
     return {
         "level": level,
         "icon": icon,
@@ -272,6 +360,9 @@ def derive_state(status: dict[str, Any]) -> dict[str, Any]:
         "auto_active": bool(auto.get("active")),
         "camera": stream.get("camera") or "depan",
         "size": stream.get("size") or "1280x720",
+        "active_camera": active_camera,
+        "active_size": active_size,
+        "frame_ratio": frame_ratio,
         "format": fmt,
         "device_path": device.get("path") or "-",
         "device_exists": bool(device.get("exists")),

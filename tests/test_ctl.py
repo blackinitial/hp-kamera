@@ -11,7 +11,7 @@ import hp_kamera_ctl as ctl
 
 def make_status(**overrides):
     status = {
-        "version": "1.0.0",
+        "version": "1.1.0",
         "device": {
             "path": "/dev/video10",
             "label": "HP_Kamera",
@@ -155,6 +155,56 @@ class PresentationTests(unittest.TestCase):
         self.assertEqual(view["camera"], "depan")
         self.assertEqual(view["size"], "1280x720")
         self.assertEqual(view["device_path"], "-")
+        self.assertEqual(view["active_camera"], "depan")
+        self.assertEqual(view["active_size"], "1280x720")
+        self.assertAlmostEqual(view["frame_ratio"], 16 / 9)
+
+    def test_size_presets_and_ratio(self):
+        self.assertEqual(ctl.SIZE_PRESETS["1280x720"]["name"], "720p")
+        self.assertAlmostEqual(ctl.size_ratio("1280x720"), 16 / 9)
+        self.assertAlmostEqual(ctl.size_ratio("640x480"), 4 / 3)
+        self.assertAlmostEqual(ctl.size_ratio("1600x900"), 16 / 9)
+        self.assertAlmostEqual(ctl.size_ratio("tidak-valid"), 16 / 9)
+        self.assertEqual(ctl.size_preset("1280x960")["name"], "960p")
+        self.assertEqual(ctl.size_preset("800x600")["name"], "800x600")
+
+    def test_format_helpers(self):
+        dims = ctl.parse_format_size("640/480,'YU12' (Planar YUV 4:2:0)")
+        self.assertEqual(dims, (640, 480))
+        self.assertIsNone(ctl.parse_format_size(""))
+        self.assertEqual(
+            ctl.format_summary("640/480,'YU12' (Planar YUV 4:2:0)"), "640×480 · YU12"
+        )
+        self.assertEqual(ctl.format_summary("-"), "tidak diketahui")
+        self.assertEqual(ctl.format_summary("aneh"), "aneh")
+
+    def test_state_key_and_camera_labels(self):
+        self.assertEqual(ctl.state_key({"active": True, "connected": True}), "active")
+        self.assertEqual(ctl.state_key({"unauthorized": True}), "unauthorized")
+        self.assertEqual(ctl.state_key({"connected": True, "locked": True}), "locked")
+        self.assertEqual(ctl.state_key({"connected": True}), "idle")
+        self.assertEqual(ctl.state_key({"paused": True}), "paused")
+        self.assertEqual(ctl.state_key({}), "waiting")
+        self.assertEqual(ctl.camera_label("depan"), "Depan (selfie)")
+        self.assertEqual(ctl.camera_label("belakang", short=True), "Belakang")
+
+    def test_derive_state_uses_active_stream_and_format_ratio(self):
+        view = ctl.derive_state(
+            make_status(
+                adb={"connected": True, "mode": "wifi", "model": "M2010J19CG", "locked": False},
+                stream={
+                    "active": True,
+                    "camera": "depan",
+                    "size": "1280x720",
+                    "active_camera": "belakang",
+                    "active_size": "640x480",
+                },
+                device={"format": "640/480,'YUYV' (YUYV 4:2:2)"},
+            )
+        )
+        self.assertEqual(view["active_camera"], "belakang")
+        self.assertEqual(view["active_size"], "640x480")
+        self.assertAlmostEqual(view["frame_ratio"], 4 / 3)
 
 
 class FakeController(ctl.BackendController):

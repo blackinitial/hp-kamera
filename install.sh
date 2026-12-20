@@ -20,6 +20,18 @@ done
 if ! /usr/bin/python3 -c 'import gi; gi.require_version("Gtk","3.0"); gi.require_version("AyatanaAppIndicator3","0.1")' >/dev/null 2>&1; then
   missing+=("python3-gi/gir1.2-ayatanaappindicator3-0.1")
 fi
+if ! /usr/bin/python3 -c 'import gi; gi.require_version("Gst","1.0"); from gi.repository import Gst; Gst.init(None)' >/dev/null 2>&1; then
+  missing+=("gir1.2-gstreamer-1.0")
+fi
+for plug in v4l2src videoconvert videoscale videorate appsink; do
+  if ! gst-inspect-1.0 "$plug" >/dev/null 2>&1; then
+    missing+=("gstreamer1.0-plugins-base/good ($plug)")
+    break
+  fi
+done
+if ! /usr/bin/python3 -c 'from PIL import Image' >/dev/null 2>&1; then
+  missing+=("python3-pil (opsional: sudut pratinjau membulat)")
+fi
 if [ "${#missing[@]}" -gt 0 ]; then
   echo "Peringatan: komponen berikut belum terdeteksi: ${missing[*]}"
   echo "Lihat docs/INSTALL.md untuk paket apt yang dibutuhkan."
@@ -32,6 +44,7 @@ install -m 0755 "$ROOT/bin/hp-kamera" "$BIN_DIR/hp-kamera"
 
 # 2) Kode aplikasi Python + CSS
 install -m 0644 "$ROOT/src/hp_kamera_ctl.py" "$LIB_DIR/hp_kamera_ctl.py"
+install -m 0644 "$ROOT/src/hp_kamera_preview.py" "$LIB_DIR/hp_kamera_preview.py"
 install -m 0644 "$ROOT/src/hp_kamera_app.py" "$LIB_DIR/hp_kamera_app.py"
 install -m 0644 "$ROOT/data/style.css" "$LIB_DIR/style.css"
 

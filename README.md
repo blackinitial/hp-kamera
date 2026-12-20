@@ -17,7 +17,8 @@ Kamera virtual `HP_Kamera` langsung dikenali Zoom, Google Chrome/Chromium, Firef
 - **USB atau nirkabel** — otomatis pindah ke ADB Wi-Fi bila HP dan PC berada di jaringan yang sama, atau pasangkan tanpa kabel sekalipun lewat `hp-kamera pair` (Android 11+).
 - **Mode otomatis (systemd user)** — begitu HP tersambung saat layar terbuka, kamera langsung menyala tanpa klik apa pun.
 - **Panel top bar** — status HP, tombol nyala/hentikan kamera, pilihan kamera depan/belakang, resolusi, mode otomatis, dan buka panel kontrol.
-- **Jendela kontrol** — status lengkap (HP, koneksi, kunci layar, perangkat virtual, format video), tombol besar Mulai/Hentikan, pemilih kamera & resolusi, opsi jalan saat login.
+- **Pratinjau langsung kamera** — jendela kontrol menampilkan feed kamera aktif dari `HP_Kamera` (GStreamer → `appsink`) dengan pil status **LIVE** yang berdenyut, info model/kamera/resolusi, dan placeholder animatif saat kamera belum/tidak aktif. Pratinjau otomatis berhenti saat jendela disembunyikan ke panel.
+- **Jendela kontrol modern** — tema gelap *deep slate*, pemilih kamera tersegmentasi, chip resolusi 2×2, tile informasi, satu tombol utama Mulai/Hentikan, tanpa tombol duplikat; transisi halus (crossfade pratinjau, slide bar info/error, spinner tombol).
 - **Tahan masalah umum** — layar terkunci (menunggu lalu menyegarkan stream otomatis), izin debugging belum diberikan, HP reboot memutus ADB TCP, resolusi yang tidak didukung.
 - **Bisa berganti-ganti HP** — backend memilih perangkat ADB yang tersedia; `HP_KAMERA_SERIAL` untuk memilih tertentu bila ada lebih dari satu.
 
@@ -25,6 +26,8 @@ Kamera virtual `HP_Kamera` langsung dikenali Zoom, Google Chrome/Chromium, Firef
 
 - Ubuntu 24.04 (GNOME 46 Wayland) atau distro GNOME lain dengan ekstensi *Ubuntu AppIndicators* / dukungan AppIndicator.
 - `python3-gi`, `gir1.2-gtk-3.0`, `gir1.2-ayatanaappindicator3-0.1`
+- `gir1.2-gstreamer-1.0`, `gstreamer1.0-plugins-base`, `gstreamer1.0-plugins-good` (pratinjau langsung; tanpa ini jendela tetap berfungsi dengan petunjuk pemasangan)
+- `python3-pil` (opsional — sudut pratinjau membulat)
 - `adb` (`android-tools-adb`), `v4l2-ctl` (`v4l2loopback-utils`), modul kernel `v4l2loopback-dkms`
 - `scrcpy` **≥ 2.0** (disarankan 5.1; dukungan `--video-source=camera` belum ada di paket Ubuntu 1.25)
 
@@ -60,7 +63,7 @@ Mematikan kembali: `./uninstall.sh` (tambahkan `--purge` untuk menghapus state/l
 
 1. Klik ikon kamera di top bar.
 2. Pilih **Kamera** (Depan/Belakang) dan **Resolusi** (mis. 1280×720 atau 640×480).
-3. Biarkan **Mode otomatis (deteksi HP)** menyala, atau klik **Kamera menyala** / **Mulai Kamera**.
+3. Biarkan **Mode otomatis (deteksi HP)** menyala, atau klik **Kamera menyala** / **Mulai Kamera**. Saat jendela kontrol dibuka, pratinjau menampilkan kamera yang sedang aktif.
 4. Di Zoom/Chrome/pilih kamera **`HP_Kamera`**.
 5. Jangan kunci layar HP selama panggilan; izin debugging USB harus diizinkan.
 
@@ -73,6 +76,7 @@ Panduan lengkap: [docs/USAGE.md](docs/USAGE.md).
 ```text
 bin/hp-kamera                     Backend CLI (bash)
 src/hp_kamera_ctl.py              Wrapper backend + logika presentasi (tanpa GTK)
+src/hp_kamera_preview.py          Pratinjau GStreamer → Gtk.Image (dengan fallback)
 src/hp_kamera_app.py              Aplikasi GTK 3 + AppIndicator3
 data/style.css                    Gaya jendela kontrol
 data/icons/                       Ikon aplikasi & ikon simbolik top bar

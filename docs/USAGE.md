@@ -45,15 +45,32 @@ Klik ikon untuk membuka menu:
 
 ## 3. Jendela kontrol
 
-Buka lewat **Panel Kontrol…** di menu top bar atau dengan menjalankan `hp-kamera-app` tanpa `--tray`.
+Buka lewat **Panel Kontrol…** di menu top bar atau dengan menjalankan `hp-kamera-app` tanpa `--tray`. Jendela memakai tema gelap *deep slate* dengan motion halus dan **tidak menduplikasi tombol**: semua aksi penting ada di satu tempat.
 
-- **Kartu status** — judul & saran langkah sesuai keadaan (mis. `Menunggu HP`, `Kamera aktif`, `Layar HP terkunci`, `Izin debugging diperlukan`).
-- **Tombol utama** — **Mulai Kamera** / **Hentikan Kamera**.
-- **Informasi** — HP (model & serial), Koneksi (USB/Wi-Fi), Layar HP (Terbuka/Terkunci), Kamera virtual (path & label), Mode otomatis.
-- **Kamera & Preferensi** — combo **Kamera** dan **Resolusi** (menerapkan pilihan; jika stream aktif otomatis restart), switch **Mode otomatis**, dan **Jalankan panel saat login** (mengatur berkas autostart `~/.config/autostart/hp-kamera-app.desktop`).
-- **Sembunyikan ke Panel** atau menutup jendela hanya menyembunyikannya; aplikasi tetap hidup di top bar.
+### Kolom kiri — pratinjau & status
 
-Status diperbarui otomatis setiap 2 detik. Selama aksi (mulai/hentikan/preset) berjalan, muncul spinner dan kontrol dinonaktifkan sementara.
+- **Panggung pratinjau** menampilkan **kamera yang sedang aktif** secara langsung dari `HP_Kamera` (rasio aspek mengikuti format nyata perangkat; feed 4:3/16:9 di-*letterbox* rapi).
+  - Pil **LIVE** berdenyut di kiri atas saat frame mengalir; berubah menjadi peringatan (`MENYAMBUNGKAN`, `LAYAR TERKUNCI`, `TANPA PRATINJAU`) bila perlu.
+  - Bar info di bawah menampilkan model HP, kamera aktif, resolusi nyata, dan mode koneksi (USB/Wi-Fi).
+  - Saat kamera belum aktif, tampil **placeholder** yang menjelaskan keadaan (`Menunggu HP`, `HP terhubung`, `Kamera dihentikan`, `Layar HP terkunci`, `Izin debugging diperlukan`) dengan ikon dan saran langkah.
+  - Jika GStreamer belum terpasang, muncul placeholder `Pratinjau tidak tersedia` berisi petunjuk paket yang perlu dipasang.
+- **Tombol utama** — satu tombol besar **Mulai Kamera** / **Hentikan Kamera**; saat aksi berjalan ikon berubah menjadi spinner.
+- **Tile informasi** — **Koneksi** (jenis + serial ADB), **Layar HP** (Terbuka/Terkunci), dan **Kamera virtual** (label + path perangkat).
+
+### Panel kanan — kontrol
+
+- **Kamera** — tombol tersegmentasi **Depan / Belakang**.
+- **Resolusi** — chip 2×2: `720p · HD 16:9`, `480p · VGA 4:3`, `960p · 4:3`, `1080p · FHD 16:9`. Mengganti kamera/resolusi saat stream aktif otomatis memulai ulang stream dengan pilihan baru; saat tidak aktif pilihan disimpan sebagai default.
+- **Mode otomatis** — menyalakan/mematikan layanan `hp-kamera-auto.service`.
+- **Jalankan saat login** — mengatur berkas autostart `~/.config/autostart/hp-kamera-app.desktop`.
+- **Kartu tips** — pengingat memilih kamera `HP_Kamera` di Zoom/Meet/browser.
+- **Footer** — ringkasan format video nyata (mis. `Format 640×480 · YU12`) dan versi aplikasi.
+
+### Perilaku jendela
+
+- Hanya ada tombol **tutup** di headerbar. Menutup jendela (tombol × atau Alt+F4) menyembunyikannya ke panel; aplikasi dan stream tetap hidup di top bar.
+- Pratinjau hanya berjalan saat jendela terlihat; menyembunyikan jendela menghentikan pembacaan `/dev/video10` sampai jendela dibuka lagi.
+- Status diperbarui otomatis setiap 2 detik. Baris error backend muncul dengan animasi slide tanpa menggeser kontrol secara tiba-tiba; selama aksi berjalan semua kontrol dinonaktifkan sementara.
 
 ## 4. Mode otomatis
 
@@ -112,7 +129,7 @@ Halaman SSCASN meminta kamera dengan constraint:
 
 Stream `HP_Kamera` kompatibel dengan permintaan tersebut. Tips:
 
-- Mulai kamera lebih dulu (**Kamera menyala** atau biarkan mode otomatis bekerja), baru buka halaman SSCASN dan izinkan kamera.
+- Mulai kamera lebih dulu (**Kamera menyala** atau biarkan mode otomatis bekerja), baru buka halaman SSCASN dan izinkan kamera. Pratinjau di jendela kontrol dapat dipakai untuk memastikan gambar sudah mengalir (pil **LIVE**) sebelum membuka SSCASN.
 - Jika muncul `NotReadableError: Could not start video source`, kemungkinan perangkat virtual masih dipegang proses lain (tab lain, Zoom, atau sisa Chrome uji). Tutup pemakai lain, atau hentikan lalu nyalakan ulang kamera dari panel.
 - Untuk swafoto, kamera **Depan (selfie)** biasanya paling sesuai. Resolusi 1280×720 atau 640×480 sama-sama dapat diskalakan oleh situs ke 640×480.
 - Pastikan layar HP tidak terkunci; jika terkunci, buka kuncinya dan tunggu beberapa detik sampai stream disegarkan.

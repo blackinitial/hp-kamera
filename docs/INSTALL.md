@@ -8,6 +8,8 @@ Dokumen ini menjelaskan pemasangan lengkap HP Kamera di Ubuntu 24.04 (GNOME 46 W
 sudo apt update
 sudo apt install -y \
   python3-gi gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1 \
+  gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+  python3-pil \
   android-tools-adb v4l2loopback-dkms v4l2loopback-utils \
   xdg-utils
 ```
@@ -18,10 +20,19 @@ Keterangan:
 |---|---|
 | `python3-gi`, `gir1.2-gtk-3.0` | Jendela kontrol GTK 3 |
 | `gir1.2-ayatanaappindicator3-0.1` | Ikon & menu di panel top bar |
+| `gir1.2-gstreamer-1.0`, `gstreamer1.0-plugins-base`, `gstreamer1.0-plugins-good` | Pratinjau langsung `HP_Kamera` di jendela kontrol (`v4l2src`, `videorate`, `videoscale`, `videoconvert`, `appsink`) |
+| `python3-pil` | Opsional — sudut membulat & penskalalan halus untuk pratinjau (tanpa ini pratinjau tetap jalan) |
 | `android-tools-adb` | Deteksi dan koneksi HP (USB/Wi-Fi) |
 | `v4l2loopback-dkms`, `v4l2loopback-utils` | Kamera virtual `/dev/video10` berlabel `HP_Kamera` |
 
 Ikon top bar membutuhkan ekstensi GNOME *Ubuntu AppIndicators* (`ubuntu-appindicators@ubuntu.com`), yang aktif secara bawaan di Ubuntu. Untuk distro GNOME lain pasang ekstensi *AppIndicator and KStatusNotifierItem Support*.
+
+Jika paket GStreamer belum terpasang, aplikasi tetap berjalan dan jendela kontrol menampilkan petunjuk pemasangan di area pratinjau. Cek kesiapan pratinjau dengan:
+
+```bash
+gst-inspect-1.0 v4l2src
+gst-inspect-1.0 appsink
+```
 
 ## 2. scrcpy ≥ 2.0
 
@@ -88,7 +99,7 @@ Pemasangan menyalin berkas ke `~/.local` milik pengguna (tanpa sudo) dan membuat
 
 - `~/.local/bin/hp-kamera` — backend CLI
 - `~/.local/bin/hp-kamera-app` — pembungkus aplikasi (menjalankan `python3` pada `~/.local/lib/hp-kamera/hp_kamera_app.py`)
-- `~/.local/lib/hp-kamera/` — kode aplikasi & `style.css`
+- `~/.local/lib/hp-kamera/` — kode aplikasi (`hp_kamera_app.py`, `hp_kamera_ctl.py`, `hp_kamera_preview.py`) & `style.css`
 - `~/.local/share/applications/hp-kamera.desktop` — launcher menu aplikasi
 - `~/.local/share/icons/hicolor/scalable/{apps,status}/hp-kamera*.svg` — ikon
 - `~/.config/autostart/hp-kamera-app.desktop` — menjalankan ikon top bar saat login

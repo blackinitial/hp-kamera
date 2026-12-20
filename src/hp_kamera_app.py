@@ -2,7 +2,7 @@
 """HP Kamera — aplikasi panel top bar & jendela kontrol (GTK 3 + AppIndicator)."""
 from __future__ import annotations
 
-import os
+import math
 import sys
 import threading
 from pathlib import Path
@@ -12,13 +12,15 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
+gi.require_version("Pango", "1.0")
 gi.require_version("AyatanaAppIndicator3", "0.1")
 
 from gi.repository import AyatanaAppIndicator3 as AppIndicator  # noqa: E402
-from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hp_kamera_ctl as ctl  # noqa: E402
+import hp_kamera_preview as preview  # noqa: E402
 
 SIZE_LABELS = {
     "1280x720": "1280 × 720 (HD)",
@@ -26,6 +28,21 @@ SIZE_LABELS = {
     "1280x960": "1280 × 960 (4:3)",
     "1920x1080": "1920 × 1080 (Full HD)",
 }
+
+PLACEHOLDER_PAGES = [
+    ("waiting", ctl.ICON_OFF, "muted", "Menunggu HP", "Sambungkan HP lewat USB atau Wi-Fi."),
+    ("idle", ctl.ICON_IDLE, "info", "HP terhubung", "Kamera siap dinyalakan."),
+    ("paused", ctl.ICON_OFF, "muted", "Kamera dihentikan", "Mode otomatis dijeda."),
+    ("locked", ctl.ICON_WARNING, "warn", "Layar HP terkunci", "Buka kunci layar HP agar kamera bisa dipakai."),
+    ("unauthorized", ctl.ICON_WARNING, "warn", "Izin debugging diperlukan", "Ketuk Izinkan pada dialog debugging di HP."),
+    (
+        "unavailable",
+        ctl.ICON_WARNING,
+        "warn",
+        "Pratinjau tidak tersedia",
+        "Pasang GStreamer (gstreamer1.0-gtk3, gir1.2-gstreamer-1.0) untuk melihat pratinjau kamera.",
+    ),
+]
 
 
 def _find_data_file(name: str) -> Optional[Path]:
@@ -60,6 +77,10 @@ def _load_css() -> None:
         )
 
 
+def _pretty_size(size: str) -> str:
+    return (size or "-").replace("x", "×").replace("X", "×")
+
+
 class HPKameraApplication(Gtk.Application):
     def __init__(self) -> None:
         super().__init__(
@@ -83,14 +104,21 @@ class HPKameraApplication(Gtk.Application):
         self._updating = False
         self._refreshing = False
         self._error = ""
+        self._placeholder_key = "waiting"
+        self._feed_state = "idle"
+        self._pulse_t = 0.0
 
         self.window: Optional[Gtk.ApplicationWindow] = None
         self.indicator: Optional[AppIndicator.Indicator] = None
         self.menu: Optional[Gtk.Menu] = None
-        self._size_options = list(ctl.SIZES)
+        self.feed: Optional[preview.CameraFeed] = None
+        self._cam_buttons: dict[str, Gtk.ToggleButton] = {}
+        self._size_buttons: dict[str, Gtk.ToggleButton] = {}
         self._cam_items: dict[str, Gtk.RadioMenuItem] = {}
         self._size_items: dict[str, Gtk.RadioMenuItem] = {}
-        self._widgets: dict[str, Any] = {}
+        self._placeholder_pages: dict[str, dict[str, Any]] = {}
+        self._tiles: dict[str, dict[str, Gtk.Label]] = {}
+        self._size_options = list(ctl.SIZES)
 
     # ---------- GApplication ----------
 
@@ -103,7 +131,6 @@ class HPKameraApplication(Gtk.Application):
     def do_startup(self) -> None:
         Gtk.Application.do_startup(self)
         Gtk.Window.set_default_icon_name("hp-kamera")
-
         icon_dir = _find_icon_dir()
         if icon_dir is not None:
             theme = Gtk.IconTheme.get_default()
@@ -116,6 +143,7 @@ class HPKameraApplication(Gtk.Application):
         self._build_window()
 
         GLib.timeout_add_seconds(2, self._poll_tick)
+        GLib.timeout_add(55, self._pulse_tick)
         self._refresh_async()
 
     def do_command_line(self, command_line: Gio.ApplicationCommandLine) -> int:
@@ -153,7 +181,6 @@ class HPKameraApplication(Gtk.Application):
         self.mi_stream.connect("toggled", self._on_menu_stream_toggled)
         menu.append(self.mi_stream)
 
-        # Submenu kamera
         cam_menu_item = Gtk.MenuItem(label="Kamera")
         cam_menu = Gtk.Menu()
         cam_menu_item.set_submenu(cam_menu)
@@ -169,7 +196,6 @@ class HPKameraApplication(Gtk.Application):
             self._cam_items[value] = item
         menu.append(cam_menu_item)
 
-        # Submenu resolusi
         size_menu_item = Gtk.MenuItem(label="Resolusi")
         size_menu = Gtk.Menu()
         size_menu_item.set_submenu(size_menu)
@@ -214,192 +240,177 @@ class HPKameraApplication(Gtk.Application):
 
     # ---------- jendela utama ----------
 
-    def _build_window(self) -> None:
-        win = Gtk.ApplicationWindow(application=self)
-        win.set_title("HP Kamera")
-        win.set_default_size(500, 620)
-        win.set_size_request(440, -1)
-        win.set_icon_name("hp-kamera")
-        win.get_style_context().add_class("hp-window")
-        win.connect("delete-event", self._on_window_delete)
+    def _section_label(self, text: str) -> Gtk.Label:
+        label = Gtk.Label(label=text, xalign=0)
+        label.get_style_context().add_class("section-label")
+        return label
 
-        header = Gtk.HeaderBar()
-        header.set_show_close_button(True)
-        header.set_title("HP Kamera")
-        header.set_subtitle("Kamera eksternal HP Android")
-        btn_refresh = Gtk.Button()
-        btn_refresh.set_image(
-            Gtk.Image.new_from_icon_name("view-refresh-symbolic", Gtk.IconSize.BUTTON)
-        )
-        btn_refresh.set_tooltip_text("Muat ulang status")
-        btn_refresh.connect("clicked", lambda *_: self._refresh_async())
-        header.pack_end(btn_refresh)
-        win.set_titlebar(header)
+    def _build_placeholder_page(
+        self, key: str, icon_name: str, badge_class: str, title: str, subtitle: str
+    ) -> Gtk.Box:
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        page.set_valign(Gtk.Align.CENTER)
+        page.set_halign(Gtk.Align.CENTER)
 
-        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        outer.get_style_context().add_class("hp-content")
-        win.add(outer)
+        badge = Gtk.Box()
+        badge.set_size_request(66, 66)
+        badge.set_halign(Gtk.Align.CENTER)
+        badge.get_style_context().add_class("placeholder-badge")
+        badge.get_style_context().add_class(badge_class)
+        icon = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.DIALOG)
+        icon.set_pixel_size(34)
+        badge.pack_start(icon, True, True, 0)
+        page.pack_start(badge, False, False, 0)
 
-        # --- Kartu status ---
-        status_card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        status_card.get_style_context().add_class("hp-card")
+        title_lbl = Gtk.Label(label=title, halign=Gtk.Align.CENTER, justify=Gtk.Justification.CENTER)
+        title_lbl.get_style_context().add_class("placeholder-title")
+        title_lbl.set_margin_top(14)
+        page.pack_start(title_lbl, False, False, 0)
 
-        self.status_icon_box = Gtk.Box()
-        self.status_icon_box.set_valign(Gtk.Align.CENTER)
-        self.status_icon_box.get_style_context().add_class("hp-status-icon")
-        self.status_icon_box.get_style_context().add_class("off")
-        self.img_status = Gtk.Image.new_from_icon_name(
-            ctl.ICON_OFF, Gtk.IconSize.LARGE_TOOLBAR
-        )
-        self.img_status.set_pixel_size(26)
-        self.status_icon_box.add(self.img_status)
-        status_card.pack_start(self.status_icon_box, False, False, 0)
+        sub_lbl = Gtk.Label(label=subtitle, halign=Gtk.Align.CENTER, justify=Gtk.Justification.CENTER)
+        sub_lbl.set_line_wrap(True)
+        sub_lbl.set_max_width_chars(46)
+        sub_lbl.get_style_context().add_class("placeholder-subtitle")
+        sub_lbl.set_margin_top(5)
+        page.pack_start(sub_lbl, False, False, 0)
 
-        text_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
-        text_box.set_valign(Gtk.Align.CENTER)
-        self.lbl_title = Gtk.Label(label="Memuat status\u2026", xalign=0)
-        self.lbl_title.get_style_context().add_class("hp-title")
-        self.lbl_subtitle = Gtk.Label(xalign=0)
-        self.lbl_subtitle.set_line_wrap(True)
-        self.lbl_subtitle.set_max_width_chars(42)
-        self.lbl_subtitle.get_style_context().add_class("hp-subtitle")
-        text_box.pack_start(self.lbl_title, False, False, 0)
-        text_box.pack_start(self.lbl_subtitle, False, False, 0)
-        status_card.pack_start(text_box, True, True, 0)
-        outer.pack_start(status_card, False, False, 0)
+        self._placeholder_pages[key] = {"title": title_lbl, "subtitle": sub_lbl}
+        return page
 
-        # --- Pesan error (tersembunyi secara default) ---
-        self.lbl_error = Gtk.Label(xalign=0)
-        self.lbl_error.set_line_wrap(True)
-        self.lbl_error.set_max_width_chars(56)
-        self.lbl_error.get_style_context().add_class("hp-error-bar")
-        self.lbl_error.set_no_show_all(True)
-        self.lbl_error.hide()
-        outer.pack_start(self.lbl_error, False, False, 0)
+    def _build_preview_stage(self) -> Gtk.Overlay:
+        stage = Gtk.Overlay()
+        stage.get_style_context().add_class("preview-stage")
+        stage.set_hexpand(True)
+        stage.set_vexpand(True)
 
-        # --- Tombol utama + spinner ---
-        action_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.btn_toggle = Gtk.Button(label="Mulai Kamera")
-        self.btn_toggle.set_image(
-            Gtk.Image.new_from_icon_name(ctl.ICON_ACTIVE, Gtk.IconSize.BUTTON)
-        )
-        self.btn_toggle.set_always_show_image(True)
-        self.btn_toggle.set_size_request(-1, 42)
-        self.btn_toggle.get_style_context().add_class("hp-main-button")
-        self.btn_toggle.get_style_context().add_class("hp-start")
-        self.btn_toggle.connect("clicked", self._on_toggle_stream_clicked)
-        action_row.pack_start(self.btn_toggle, True, True, 0)
+        self.preview_stack = Gtk.Stack()
+        self.preview_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self.preview_stack.set_transition_duration(280)
+        self.preview_stack.set_hexpand(True)
+        self.preview_stack.set_vexpand(True)
 
-        self.spinner = Gtk.Spinner()
-        self.spinner.set_no_show_all(True)
-        self.spinner.hide()
-        action_row.pack_start(self.spinner, False, False, 0)
-        outer.pack_start(action_row, False, False, 0)
+        # Halaman placeholder (beberapa keadaan, crossfade saat berubah)
+        self.placeholder_stack = Gtk.Stack()
+        self.placeholder_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self.placeholder_stack.set_transition_duration(220)
+        self.placeholder_stack.set_hexpand(True)
+        self.placeholder_stack.set_vexpand(True)
+        for key, icon_name, badge_class, title, subtitle in PLACEHOLDER_PAGES:
+            page = self._build_placeholder_page(key, icon_name, badge_class, title, subtitle)
+            self.placeholder_stack.add_named(page, key)
+        self.preview_stack.add_named(self.placeholder_stack, "placeholder")
 
-        # --- Kartu informasi ---
-        info_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        info_card.get_style_context().add_class("hp-card")
-        lbl_info = Gtk.Label(label="INFORMASI", xalign=0)
-        lbl_info.get_style_context().add_class("hp-section-title")
-        info_card.pack_start(lbl_info, False, False, 0)
+        # Halaman "menyambungkan pratinjau"
+        connecting = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        connecting.set_valign(Gtk.Align.CENTER)
+        connecting.set_halign(Gtk.Align.CENTER)
+        self.connecting_spinner = Gtk.Spinner()
+        self.connecting_spinner.set_size_request(34, 34)
+        self.connecting_spinner.set_halign(Gtk.Align.CENTER)
+        self.connecting_spinner.get_style_context().add_class("preview-spinner")
+        self.connecting_spinner.start()
+        connecting.pack_start(self.connecting_spinner, False, False, 0)
+        conn_title = Gtk.Label(label="Menyambungkan pratinjau\u2026")
+        conn_title.get_style_context().add_class("placeholder-title")
+        connecting.pack_start(conn_title, False, False, 0)
+        conn_sub = Gtk.Label(label="Membaca kamera virtual HP_Kamera")
+        conn_sub.get_style_context().add_class("placeholder-subtitle")
+        connecting.pack_start(conn_sub, False, False, 0)
+        self.preview_stack.add_named(connecting, "connecting")
 
-        info_grid = Gtk.Grid(column_spacing=16, row_spacing=5)
-        rows = [
-            ("hp", "HP"),
-            ("connection", "Koneksi"),
-            ("screen", "Layar HP"),
-            ("virtual", "Kamera virtual"),
-            ("auto", "Mode otomatis"),
-        ]
-        for idx, (key, text) in enumerate(rows):
-            lbl_k = Gtk.Label(label=text, xalign=0)
-            lbl_k.get_style_context().add_class("hp-row-label")
-            lbl_v = Gtk.Label(label="-", xalign=0)
-            lbl_v.get_style_context().add_class("hp-row-value")
-            lbl_v.set_hexpand(True)
-            lbl_v.set_line_wrap(True)
-            lbl_v.set_max_width_chars(38)
-            info_grid.attach(lbl_k, 0, idx, 1, 1)
-            info_grid.attach(lbl_v, 1, idx, 1, 1)
-            self._widgets[f"val_{key}"] = lbl_v
-        info_card.pack_start(info_grid, False, False, 0)
-        outer.pack_start(info_card, False, False, 0)
+        # Halaman video langsung
+        self.feed = preview.CameraFeed(on_state=self._on_feed_state)
+        self.preview_stack.add_named(self.feed, "video")
+        stage.add(self.preview_stack)
 
-        # --- Kartu preferensi ---
-        pref_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
-        pref_card.get_style_context().add_class("hp-card")
-        lbl_pref = Gtk.Label(label="KAMERA & PREFERENSI", xalign=0)
-        lbl_pref.get_style_context().add_class("hp-section-title")
-        pref_card.pack_start(lbl_pref, False, False, 0)
+        # Pil status (kiri atas): LIVE / peringatan
+        self.pill_revealer = Gtk.Revealer()
+        self.pill_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
+        self.pill_revealer.set_transition_duration(220)
+        self.pill_revealer.set_halign(Gtk.Align.START)
+        self.pill_revealer.set_valign(Gtk.Align.START)
+        self.pill_revealer.set_margin_start(12)
+        self.pill_revealer.set_margin_top(12)
+        self.pill = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
+        self.pill.get_style_context().add_class("status-pill")
+        self.pill.set_valign(Gtk.Align.CENTER)
+        self.live_dot = Gtk.Box()
+        self.live_dot.set_size_request(8, 8)
+        self.live_dot.set_valign(Gtk.Align.CENTER)
+        self.live_dot.get_style_context().add_class("pulse-dot")
+        self.pill.pack_start(self.live_dot, False, False, 0)
+        self.pill_label = Gtk.Label(label="LIVE")
+        self.pill_label.set_valign(Gtk.Align.CENTER)
+        self.pill_label.get_style_context().add_class("pill-label")
+        self.pill.pack_start(self.pill_label, False, False, 0)
+        self.pill_revealer.add(self.pill)
+        self.pill_revealer.show_all()
+        self.pill_revealer.set_reveal_child(False)
+        stage.add_overlay(self.pill_revealer)
+        stage.set_overlay_pass_through(self.pill_revealer, True)
 
-        combo_grid = Gtk.Grid(column_spacing=14, row_spacing=8)
-        lbl_cam = Gtk.Label(label="Kamera", xalign=0)
-        lbl_cam.get_style_context().add_class("hp-row-label")
-        self.combo_camera = Gtk.ComboBoxText()
-        for value, label in ctl.CAMERAS:
-            self.combo_camera.append(value, label)
-        self.combo_camera.set_hexpand(True)
-        self.combo_camera.connect("changed", self._on_combo_changed)
-        combo_grid.attach(lbl_cam, 0, 0, 1, 1)
-        combo_grid.attach(self.combo_camera, 1, 0, 1, 1)
+        # Bar informasi (kanan bawah): model, kamera, ukuran, mode koneksi
+        self.info_revealer = Gtk.Revealer()
+        self.info_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_UP)
+        self.info_revealer.set_transition_duration(240)
+        self.info_revealer.set_halign(Gtk.Align.FILL)
+        self.info_revealer.set_valign(Gtk.Align.END)
+        self.info_revealer.set_margin_start(12)
+        self.info_revealer.set_margin_end(12)
+        self.info_revealer.set_margin_bottom(12)
+        info_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        info_bar.get_style_context().add_class("preview-info")
+        info_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        info_text.set_hexpand(True)
+        self.info_model = Gtk.Label(label="HP", xalign=0)
+        self.info_model.set_ellipsize(Pango.EllipsizeMode.END)
+        self.info_model.get_style_context().add_class("info-model")
+        self.info_detail = Gtk.Label(label="", xalign=0)
+        self.info_detail.set_ellipsize(Pango.EllipsizeMode.END)
+        self.info_detail.get_style_context().add_class("info-detail")
+        info_text.pack_start(self.info_model, False, False, 0)
+        info_text.pack_start(self.info_detail, False, False, 0)
+        info_bar.pack_start(info_text, True, True, 0)
+        self.info_mode = Gtk.Label(label="USB")
+        self.info_mode.set_valign(Gtk.Align.CENTER)
+        self.info_mode.get_style_context().add_class("mode-badge")
+        info_bar.pack_end(self.info_mode, False, False, 0)
+        self.info_revealer.add(info_bar)
+        self.info_revealer.show_all()
+        self.info_revealer.set_reveal_child(False)
+        stage.add_overlay(self.info_revealer)
+        stage.set_overlay_pass_through(self.info_revealer, True)
+        return stage
 
-        lbl_size = Gtk.Label(label="Resolusi", xalign=0)
-        lbl_size.get_style_context().add_class("hp-row-label")
-        self.combo_size = Gtk.ComboBoxText()
-        for value in self._size_options:
-            self.combo_size.append(value, SIZE_LABELS.get(value, value))
-        self.combo_size.set_hexpand(True)
-        self.combo_size.connect("changed", self._on_combo_changed)
-        combo_grid.attach(lbl_size, 0, 1, 1, 1)
-        combo_grid.attach(self.combo_size, 1, 1, 1, 1)
-        pref_card.pack_start(combo_grid, False, False, 0)
+    def _build_tile(self, title: str) -> tuple[Gtk.Box, dict[str, Gtk.Label]]:
+        tile = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        tile.get_style_context().add_class("stat-tile")
+        tile.set_hexpand(True)
+        lbl_title = Gtk.Label(label=title, xalign=0)
+        lbl_title.get_style_context().add_class("stat-title")
+        lbl_value = Gtk.Label(label="\u2014", xalign=0)
+        lbl_value.set_ellipsize(Pango.EllipsizeMode.END)
+        lbl_value.get_style_context().add_class("stat-value")
+        lbl_sub = Gtk.Label(label="", xalign=0)
+        lbl_sub.set_ellipsize(Pango.EllipsizeMode.END)
+        lbl_sub.get_style_context().add_class("stat-sub")
+        tile.pack_start(lbl_title, False, False, 0)
+        tile.pack_start(lbl_value, False, False, 0)
+        tile.pack_start(lbl_sub, False, False, 0)
+        return tile, {"value": lbl_value, "sub": lbl_sub}
 
-        pref_card.pack_start(Gtk.Separator(), False, False, 0)
-
-        self.sw_auto = self._add_switch_row(
-            pref_card,
-            "Mode otomatis",
-            "Deteksi & aktifkan kamera begitu HP tersambung.",
-            self._on_auto_switch_changed,
-        )
-        self.sw_autostart = self._add_switch_row(
-            pref_card,
-            "Jalankan panel saat login",
-            "Ikon kamera di top bar muncul otomatis saat login.",
-            self._on_autostart_switch_changed,
-        )
-        outer.pack_start(pref_card, False, False, 0)
-
-        # --- Footer ---
-        footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.lbl_footer = Gtk.Label(label="", xalign=0)
-        self.lbl_footer.get_style_context().add_class("hp-footer")
-        footer.pack_start(self.lbl_footer, True, True, 0)
-        btn_hide = Gtk.Button(label="Sembunyikan ke Panel")
-        btn_hide.set_relief(Gtk.ReliefStyle.NONE)
-        btn_hide.get_style_context().add_class("hp-hide-button")
-        btn_hide.connect("clicked", lambda *_: win.hide())
-        footer.pack_end(btn_hide, False, False, 0)
-        outer.pack_start(footer, False, False, 0)
-
-        self.window = win
-        self._apply_busy()
-
-    def _add_switch_row(
-        self,
-        parent: Gtk.Box,
-        title: str,
-        description: str,
-        handler: Callable[[Gtk.Switch, Gtk.StateFlags], None],
-    ) -> Gtk.Switch:
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+    def _build_switch_row(
+        self, title: str, subtitle: str, handler: Callable[[Gtk.Switch, Any], None]
+    ) -> tuple[Gtk.Box, Gtk.Switch]:
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        texts.set_hexpand(True)
         lbl_t = Gtk.Label(label=title, xalign=0)
-        lbl_t.get_style_context().add_class("hp-row-value")
-        lbl_d = Gtk.Label(label=description, xalign=0)
+        lbl_t.get_style_context().add_class("row-title")
+        lbl_d = Gtk.Label(label=subtitle, xalign=0)
         lbl_d.set_line_wrap(True)
-        lbl_d.set_max_width_chars(38)
-        lbl_d.get_style_context().add_class("hp-row-label")
+        lbl_d.set_max_width_chars(34)
+        lbl_d.get_style_context().add_class("row-sub")
         texts.pack_start(lbl_t, False, False, 0)
         texts.pack_start(lbl_d, False, False, 0)
         row.pack_start(texts, True, True, 0)
@@ -407,24 +418,332 @@ class HPKameraApplication(Gtk.Application):
         sw.set_valign(Gtk.Align.CENTER)
         sw.connect("notify::active", handler)
         row.pack_end(sw, False, False, 0)
-        parent.pack_start(row, False, False, 0)
-        return sw
+        return row, sw
+
+    def _make_size_button(self, size: str) -> Gtk.ToggleButton:
+        preset = ctl.size_preset(size)
+        btn = Gtk.ToggleButton()
+        btn.get_style_context().add_class("res-chip")
+        btn.set_tooltip_text(f"{_pretty_size(size)} piksel")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        box.set_halign(Gtk.Align.CENTER)
+        name = Gtk.Label(label=preset.get("name") or size)
+        name.get_style_context().add_class("res-name")
+        tag = Gtk.Label(label=preset.get("tag") or "")
+        tag.get_style_context().add_class("res-tag")
+        box.pack_start(name, False, False, 0)
+        box.pack_start(tag, False, False, 0)
+        btn.add(box)
+        btn.connect("toggled", self._on_size_button_toggled, size)
+        self._size_buttons[size] = btn
+        return btn
+
+    def _ensure_size_button(self, size: str) -> None:
+        if size in self._size_buttons:
+            return
+        btn = self._make_size_button(size)
+        idx = len(self._size_buttons) - 1
+        self._size_grid.attach(btn, idx % 2, idx // 2, 1, 1)
+        if size not in self._size_options:
+            self._size_options.append(size)
+        btn.show_all()
+
+    def _build_side_panel(self) -> Gtk.Box:
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        side.get_style_context().add_class("side-panel")
+        side.set_size_request(292, -1)
+        side.set_vexpand(True)
+
+        lbl_cam = self._section_label("KAMERA")
+        lbl_cam.set_margin_bottom(6)
+        side.pack_start(lbl_cam, False, False, 0)
+
+        cam_group = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        cam_group.set_homogeneous(True)
+        cam_group.get_style_context().add_class("segmented")
+        cam_group.set_margin_bottom(15)
+        for cam, _label in ctl.CAMERAS:
+            btn = Gtk.ToggleButton(label=ctl.CAMERA_SHORT.get(cam, cam))
+            btn.get_style_context().add_class("seg-btn")
+            btn.set_tooltip_text(f"Kamera {ctl.CAMERA_LONG.get(cam, cam)}")
+            btn.connect("toggled", self._on_camera_button_toggled, cam)
+            cam_group.pack_start(btn, True, True, 0)
+            self._cam_buttons[cam] = btn
+        side.pack_start(cam_group, False, False, 0)
+
+        lbl_res = self._section_label("RESOLUSI")
+        lbl_res.set_margin_bottom(6)
+        side.pack_start(lbl_res, False, False, 0)
+
+        self._size_grid = Gtk.Grid()
+        self._size_grid.set_column_homogeneous(True)
+        self._size_grid.set_row_homogeneous(True)
+        self._size_grid.set_column_spacing(8)
+        self._size_grid.set_row_spacing(8)
+        self._size_grid.set_margin_bottom(15)
+        for idx, size in enumerate(self._size_options):
+            btn = self._make_size_button(size)
+            self._size_grid.attach(btn, idx % 2, idx // 2, 1, 1)
+        side.pack_start(self._size_grid, False, False, 0)
+
+        divider = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+        divider.get_style_context().add_class("hp-divider")
+        side.pack_start(divider, False, False, 0)
+
+        row_auto, self.sw_auto = self._build_switch_row(
+            "Mode otomatis",
+            "Aktifkan kamera begitu HP tersambung.",
+            self._on_auto_switch_changed,
+        )
+        row_auto.set_margin_bottom(12)
+        side.pack_start(row_auto, False, False, 0)
+
+        row_login, self.sw_autostart = self._build_switch_row(
+            "Jalankan saat login",
+            "Ikon panel muncul otomatis setelah login.",
+            self._on_autostart_switch_changed,
+        )
+        side.pack_start(row_login, False, False, 0)
+
+        hint = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        hint.get_style_context().add_class("hint-card")
+        hint.set_margin_top(14)
+        hint.set_vexpand(True)
+        hint.set_valign(Gtk.Align.FILL)
+        hint_icon = Gtk.Image.new_from_icon_name(
+            "camera-video-symbolic", Gtk.IconSize.BUTTON
+        )
+        hint_icon.set_valign(Gtk.Align.CENTER)
+        hint_icon.get_style_context().add_class("hint-icon")
+        hint_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        hint_text.set_hexpand(True)
+        hint_text.set_valign(Gtk.Align.CENTER)
+        hint_title = Gtk.Label(label="Pakai di aplikasi", xalign=0)
+        hint_title.get_style_context().add_class("hint-title")
+        hint_body = Gtk.Label(
+            label="Pilih kamera HP_Kamera di Zoom, Meet, atau browser.",
+            xalign=0,
+        )
+        hint_body.set_line_wrap(True)
+        hint_body.set_max_width_chars(26)
+        hint_body.get_style_context().add_class("hint-body")
+        hint_text.pack_start(hint_title, False, False, 0)
+        hint_text.pack_start(hint_body, False, False, 0)
+        hint.pack_start(hint_icon, False, False, 0)
+        hint.pack_start(hint_text, True, True, 0)
+        side.pack_start(hint, False, False, 0)
+
+        footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.lbl_format = Gtk.Label(label="Format -", xalign=0)
+        self.lbl_format.set_ellipsize(Pango.EllipsizeMode.END)
+        self.lbl_format.get_style_context().add_class("side-footer")
+        ver = Gtk.Label(label=f"v{ctl.APP_VERSION}", xalign=1)
+        ver.get_style_context().add_class("side-footer")
+        footer.pack_start(self.lbl_format, True, True, 0)
+        footer.pack_end(ver, False, False, 0)
+        footer.set_margin_top(10)
+        side.pack_end(footer, False, False, 0)
+        return side
+
+    def _build_window(self) -> None:
+        win = Gtk.ApplicationWindow(application=self)
+        win.set_title("HP Kamera")
+        win.set_default_size(900, 524)
+        win.set_size_request(800, 500)
+        win.set_icon_name("hp-kamera")
+        win.get_style_context().add_class("hp-window")
+        win.connect("delete-event", self._on_window_delete)
+
+        header = Gtk.HeaderBar()
+        header.set_show_close_button(True)
+        header.set_decoration_layout(":close")
+        header.get_style_context().add_class("hp-header")
+        title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        title_box.set_valign(Gtk.Align.CENTER)
+        lbl_app = Gtk.Label(label="HP Kamera")
+        lbl_app.get_style_context().add_class("hp-app-title")
+        self.lbl_header = Gtk.Label(label="Menyiapkan panel\u2026")
+        self.lbl_header.get_style_context().add_class("hp-app-subtitle")
+        title_box.pack_start(lbl_app, False, False, 0)
+        title_box.pack_start(self.lbl_header, False, False, 0)
+        header.set_custom_title(title_box)
+        win.set_titlebar(header)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+
+        # Bar pesan error (tersembunyi, muncul dengan animasi slide)
+        self.error_revealer = Gtk.Revealer()
+        self.error_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
+        self.error_revealer.set_transition_duration(220)
+        self.error_revealer.set_margin_start(18)
+        self.error_revealer.set_margin_end(18)
+        self.error_revealer.set_margin_top(14)
+        error_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=9)
+        error_bar.get_style_context().add_class("error-bar")
+        error_icon = Gtk.Image.new_from_icon_name(
+            "dialog-warning-symbolic", Gtk.IconSize.BUTTON
+        )
+        error_icon.set_valign(Gtk.Align.START)
+        error_icon.set_margin_top(1)
+        self.lbl_error = Gtk.Label(xalign=0)
+        self.lbl_error.set_line_wrap(True)
+        self.lbl_error.set_hexpand(True)
+        error_bar.pack_start(error_icon, False, False, 0)
+        error_bar.pack_start(self.lbl_error, True, True, 0)
+        self.error_revealer.add(error_bar)
+        self.error_revealer.show_all()
+        self.error_revealer.set_reveal_child(False)
+        root.pack_start(self.error_revealer, False, False, 0)
+
+        body = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        body.get_style_context().add_class("hp-content")
+        body.set_hexpand(True)
+        body.set_vexpand(True)
+
+        # ---- Kolom kiri: pratinjau + tombol utama + 3 tile info ----
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        left.set_hexpand(True)
+        left.set_vexpand(True)
+        self.preview_stage = self._build_preview_stage()
+        left.pack_start(self.preview_stage, True, True, 0)
+
+        self.btn_toggle = Gtk.Button()
+        self.btn_toggle.get_style_context().add_class("primary-button")
+        self.btn_toggle.set_size_request(-1, 48)
+        self.btn_toggle.connect("clicked", self._on_toggle_stream_clicked)
+        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=9)
+        btn_box.set_halign(Gtk.Align.CENTER)
+        btn_box.set_valign(Gtk.Align.CENTER)
+        self.btn_icon_stack = Gtk.Stack()
+        self.btn_icon_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self.btn_icon_stack.set_transition_duration(160)
+        self.btn_icon_stack.set_valign(Gtk.Align.CENTER)
+        self.btn_icon = Gtk.Image.new_from_icon_name(
+            "media-playback-start-symbolic", Gtk.IconSize.BUTTON
+        )
+        self.btn_icon.set_pixel_size(20)
+        self.btn_spinner = Gtk.Spinner()
+        self.btn_spinner.set_valign(Gtk.Align.CENTER)
+        self.btn_icon_stack.add_named(self.btn_icon, "icon")
+        self.btn_icon_stack.add_named(self.btn_spinner, "spinner")
+        self.btn_label = Gtk.Label(label="Mulai Kamera")
+        self.btn_label.set_valign(Gtk.Align.CENTER)
+        btn_box.pack_start(self.btn_icon_stack, False, False, 0)
+        btn_box.pack_start(self.btn_label, False, False, 0)
+        self.btn_toggle.add(btn_box)
+        left.pack_start(self.btn_toggle, False, False, 0)
+
+        tiles_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        tiles_row.set_homogeneous(True)
+        for key, title in (
+            ("conn", "KONEKSI"),
+            ("screen", "LAYAR HP"),
+            ("device", "KAMERA VIRTUAL"),
+        ):
+            tile, labels = self._build_tile(title)
+            tiles_row.pack_start(tile, True, True, 0)
+            self._tiles[key] = labels
+        left.pack_start(tiles_row, False, False, 0)
+        body.pack_start(left, True, True, 0)
+
+        # ---- Kolom kanan: panel kontrol ----
+        self.side_panel = self._build_side_panel()
+        body.pack_start(self.side_panel, False, False, 0)
+
+        root.pack_start(body, True, True, 0)
+        win.add(root)
+
+        self.window = win
+        win.show_all()
+        win.hide()
+        self._apply_busy()
 
     def show_window(self) -> None:
         if self.window is None:
             return
-        self.window.show_all()
+        self.window.show()
         self.window.present()
-        self._apply_busy()
+        if self.view is None:
+            self._refresh_async()
+        else:
+            self._apply_preview()
 
     def _on_window_delete(self, *_args: Any) -> bool:
         if self.window is not None:
             self.window.hide()
+        self._apply_preview()
         return True
 
     def quit_app(self) -> None:
+        if self.feed is not None:
+            self.feed.stop()
         self.release()
         self.quit()
+
+    # ---------- animasi & pratinjau ----------
+
+    def _pulse_tick(self) -> bool:
+        visible = (
+            self.window is not None
+            and self.window.get_visible()
+            and self.pill_revealer.get_reveal_child()
+        )
+        active = bool(self.view and self.view["active"])
+        if active and visible and self._feed_state == "live":
+            self._pulse_t += 0.24
+            value = 0.35 + 0.65 * (0.5 + 0.5 * math.sin(self._pulse_t))
+            self.live_dot.set_opacity(value)
+        else:
+            self._pulse_t = 0.0
+            self.live_dot.set_opacity(1.0)
+        return True
+
+    def _on_feed_state(self, state: str) -> None:
+        self._feed_state = state
+        if self.view and self.view["active"]:
+            self._style_pill(self.view)
+        self._sync_preview_stack()
+
+    def _style_pill(self, view: dict[str, Any]) -> None:
+        ctx = self.pill.get_style_context()
+        warn = False
+        if view["locked"]:
+            text, warn = "LAYAR TERKUNCI", True
+        elif self._feed_state == "unavailable":
+            text, warn = "TANPA PRATINJAU", True
+        elif self._feed_state != "live":
+            text, warn = "MENYAMBUNGKAN", True
+        else:
+            text = "LIVE"
+        self.pill_label.set_label(text)
+        if warn:
+            ctx.add_class("warning")
+        else:
+            ctx.remove_class("warning")
+
+    def _sync_preview_stack(self) -> None:
+        view = self.view
+        if view is None:
+            self.preview_stack.set_visible_child_name("placeholder")
+            return
+        if not view["active"]:
+            self.preview_stack.set_visible_child_name("placeholder")
+            return
+        if self._feed_state == "live":
+            self.preview_stack.set_visible_child_name("video")
+        elif self._feed_state == "unavailable":
+            self.placeholder_stack.set_visible_child_name("unavailable")
+            self.preview_stack.set_visible_child_name("placeholder")
+        else:
+            self.preview_stack.set_visible_child_name("connecting")
+
+    def _set_placeholder(self, key: str, title: str, subtitle: str) -> None:
+        page = self._placeholder_pages.get(key)
+        if page is not None:
+            page["title"].set_label(title)
+            page["subtitle"].set_label(subtitle)
+        self._placeholder_key = key
+        self.placeholder_stack.set_visible_child_name(key)
 
     # ---------- status & refresh ----------
 
@@ -432,10 +751,9 @@ class HPKameraApplication(Gtk.Application):
         self._error = (message or "").strip()
         if self._error:
             self.lbl_error.set_text(self._error)
-            self.lbl_error.show()
+            self.error_revealer.set_reveal_child(True)
         else:
-            self.lbl_error.set_text("")
-            self.lbl_error.hide()
+            self.error_revealer.set_reveal_child(False)
 
     def _refresh_async(self) -> None:
         if self.busy or self._refreshing:
@@ -458,7 +776,6 @@ class HPKameraApplication(Gtk.Application):
     ) -> bool:
         self._refreshing = False
         if self.busy:
-            # Aksi sedang berjalan; hasil poll lama tidak dipakai.
             return False
         if error or not status:
             self._set_error(error or "Gagal membaca status backend.")
@@ -469,10 +786,17 @@ class HPKameraApplication(Gtk.Application):
         self._apply_status()
         return False
 
+    def _set_toggle_group(self, buttons: dict[str, Gtk.ToggleButton], value: str) -> None:
+        for key, btn in buttons.items():
+            want = key == value
+            if btn.get_active() != want:
+                btn.set_active(want)
+
     def _apply_status(self) -> None:
         view = self.view
         if view is None:
             return
+        active = bool(view["active"])
         self._updating = True
         try:
             # --- tray ---
@@ -483,104 +807,143 @@ class HPKameraApplication(Gtk.Application):
             if view["connected"]:
                 header = f"{view['title']} \u2014 {view['model']}"
             self.mi_header.set_label(header)
-            self.mi_stream.set_active(bool(view["active"]))
+            self.mi_stream.set_active(active)
             for cam, item in self._cam_items.items():
                 item.set_active(cam == view["camera"])
             if view["size"] in self._size_items:
                 self._size_items[view["size"]].set_active(True)
             self.mi_auto.set_active(bool(view["auto_enabled"]))
 
-            # --- jendela ---
-            self.img_status.set_from_icon_name(view["icon"], Gtk.IconSize.LARGE_TOOLBAR)
-            for cls in ("active", "warning", "idle", "off"):
-                self.status_icon_box.get_style_context().remove_class(cls)
-            self.status_icon_box.get_style_context().add_class(view["level"])
-            self.lbl_title.set_text(view["title"])
-            self.lbl_subtitle.set_text(view["subtitle"])
-
-            ctx = self.btn_toggle.get_style_context()
-            if view["active"]:
-                self.btn_toggle.set_label("Hentikan Kamera")
-                self.btn_toggle.set_image(
-                    Gtk.Image.new_from_icon_name(ctl.ICON_OFF, Gtk.IconSize.BUTTON)
-                )
-                ctx.remove_class("hp-start")
-                ctx.add_class("hp-stop")
+            # --- header ---
+            if active:
+                sub = f"Kamera aktif \u00b7 {view['model']}" if view["connected"] else "Kamera aktif"
+            elif view["connected"]:
+                sub = f"{view['title']} \u00b7 {view['model']}"
             else:
-                self.btn_toggle.set_label("Mulai Kamera")
-                self.btn_toggle.set_image(
-                    Gtk.Image.new_from_icon_name(ctl.ICON_ACTIVE, Gtk.IconSize.BUTTON)
-                )
-                ctx.remove_class("hp-stop")
-                ctx.add_class("hp-start")
+                sub = view["title"]
+            self.lbl_header.set_label(sub)
 
-            model = view["model"] if view["connected"] else "-"
-            serial = view["serial"]
-            self._widgets["val_hp"].set_text(
-                f"{model} ({serial})" if model != "-" and serial else model
-            )
-            self._widgets["val_connection"].set_text(view["mode"] if view["connected"] else "-")
-            if view["connected"]:
-                self._widgets["val_screen"].set_text(
-                    "Terkunci" if view["locked"] else "Terbuka"
-                )
-            elif view["unauthorized"]:
-                self._widgets["val_screen"].set_text("Menunggu izin debugging")
-            else:
-                self._widgets["val_screen"].set_text("-")
-            if view["device_exists"]:
-                self._widgets["val_virtual"].set_text(
-                    f"{view['device_path']} ({view['device_label']})"
-                )
-            else:
-                self._widgets["val_virtual"].set_text(
-                    f"{view['device_path']} (modul belum dimuat)"
-                )
-            self._widgets["val_virtual"].set_tooltip_text(
-                f"Format: {view['format']}"
-            )
+            # --- pilihan kamera & resolusi ---
+            self._set_toggle_group(self._cam_buttons, view["camera"])
+            self._ensure_size_button(view["size"])
+            self._set_toggle_group(self._size_buttons, view["size"])
 
-            auto_text = ctl.auto_status_text(self.status or {})
-            self._widgets["val_auto"].set_text(auto_text)
-
-            # Combo kamera/resolusi
-            if self.combo_camera.get_active_id() != view["camera"]:
-                self.combo_camera.set_active_id(view["camera"])
-            size = view["size"]
-            if size not in self._size_options:
-                self._size_options.append(size)
-                self.combo_size.append(size, SIZE_LABELS.get(size, size))
-            if self.combo_size.get_active_id() != size:
-                self.combo_size.set_active_id(size)
-
+            # --- switch ---
             self.sw_auto.set_active(bool(view["auto_enabled"]))
             self.sw_autostart.set_active(ctl.autostart_enabled())
+
+            # --- tile informasi ---
+            conn = self._tiles["conn"]
+            screen = self._tiles["screen"]
+            device = self._tiles["device"]
+            screen_ctx = screen["value"].get_style_context()
+            if view["connected"]:
+                conn["value"].set_text(view["mode"])
+                conn["sub"].set_text(view["serial"] or "ADB")
+                locked = bool(view["locked"])
+                screen["value"].set_text("Terkunci" if locked else "Terbuka")
+                screen["sub"].set_text("Buka kunci layar HP" if locked else "Siap dipakai")
+                if locked:
+                    screen_ctx.add_class("warn")
+                else:
+                    screen_ctx.remove_class("warn")
+            elif view["unauthorized"]:
+                conn["value"].set_text("Butuh izin")
+                conn["sub"].set_text("Ketuk Izinkan di HP")
+                screen["value"].set_text("\u2014")
+                screen["sub"].set_text("Menunggu izin debugging")
+                screen_ctx.remove_class("warn")
+            else:
+                conn["value"].set_text("\u2014")
+                conn["sub"].set_text("Belum terhubung")
+                screen["value"].set_text("\u2014")
+                screen["sub"].set_text("Belum terhubung")
+                screen_ctx.remove_class("warn")
+            if view["device_exists"]:
+                device["value"].set_text(view["device_label"])
+                device["sub"].set_text(view["device_path"])
+            else:
+                device["value"].set_text("Belum dimuat")
+                device["sub"].set_text(view["device_path"])
+            self.lbl_format.set_label(f"Format {ctl.format_summary(view['format'])}")
         finally:
             self._updating = False
+
+        self._apply_preview()
         self._apply_busy()
+
+    def _apply_preview(self) -> None:
+        """Sinkronkan pratinjau hanya saat jendela terlihat (hemat saat di tray)."""
+        view = self.view
+        if view is None:
+            return
+        active = bool(view["active"])
+        visible = self.window is not None and self.window.get_visible()
+        if active and visible:
+            self.feed.set_stream(
+                True, device=view["device_path"], ratio=view["frame_ratio"]
+            )
+            self._style_pill(view)
+            self.info_model.set_label(
+                view["model"] if view["connected"] else "HP Kamera"
+            )
+            self.info_detail.set_label(
+                f"{ctl.camera_label(view['active_camera'], short=True)} \u00b7 "
+                f"{_pretty_size(view['active_size'])}"
+            )
+            self.info_mode.set_label(view["mode"] if view["mode"] != "-" else "Kamera")
+            self.pill_revealer.set_reveal_child(True)
+            self.info_revealer.set_reveal_child(True)
+        else:
+            self.feed.set_stream(False, ratio=view["frame_ratio"])
+            self.pill_revealer.set_reveal_child(False)
+            self.info_revealer.set_reveal_child(False)
+            if not active:
+                self._set_placeholder(
+                    ctl.state_key(view), view["title"], view["subtitle"]
+                )
+        self._sync_preview_stack()
+
+    def _update_toggle_button(self) -> None:
+        active = bool(self.view and self.view["active"])
+        ctx = self.btn_toggle.get_style_context()
+        if active:
+            ctx.remove_class("start")
+            ctx.add_class("stop")
+            icon_name = "media-playback-stop-symbolic"
+            text = "Hentikan Kamera"
+        else:
+            ctx.remove_class("stop")
+            ctx.add_class("start")
+            icon_name = "media-playback-start-symbolic"
+            text = "Mulai Kamera"
+        if self.busy:
+            self.btn_icon_stack.set_visible_child_name("spinner")
+            self.btn_spinner.start()
+            self.btn_label.set_label(f"{self.busy_text}\u2026")
+        else:
+            self.btn_spinner.stop()
+            self.btn_icon_stack.set_visible_child_name("icon")
+            self.btn_icon.set_from_icon_name(icon_name, Gtk.IconSize.BUTTON)
+            self.btn_icon.set_pixel_size(18)
+            self.btn_label.set_label(text)
 
     def _apply_busy(self) -> None:
         busy = self.busy
-        self.spinner.set_visible(busy)
-        if busy:
-            self.spinner.start()
-        else:
-            self.spinner.stop()
-        if self.window is not None:
-            self.btn_toggle.set_sensitive(not busy)
-            self.combo_camera.set_sensitive(not busy)
-            self.combo_size.set_sensitive(not busy)
-            self.sw_auto.set_sensitive(not busy)
-            self.sw_autostart.set_sensitive(not busy)
+        self.btn_toggle.set_sensitive(not busy)
+        for btn in self._cam_buttons.values():
+            btn.set_sensitive(not busy)
+        for btn in self._size_buttons.values():
+            btn.set_sensitive(not busy)
+        self.sw_auto.set_sensitive(not busy)
+        self.sw_autostart.set_sensitive(not busy)
         self.mi_stream.set_sensitive(not busy)
         for item in self._cam_items.values():
             item.set_sensitive(not busy)
         for item in self._size_items.values():
             item.set_sensitive(not busy)
         self.mi_auto.set_sensitive(not busy)
-        self.lbl_footer.set_text(
-            f"{self.busy_text}\u2026" if busy else "Siap \u2022 panel top bar aktif"
-        )
+        self._update_toggle_button()
 
     # ---------- aksi ----------
 
@@ -628,18 +991,16 @@ class HPKameraApplication(Gtk.Application):
         return False
 
     def _current_camera(self) -> str:
-        return (
-            self.combo_camera.get_active_id()
-            or (self.view or {}).get("camera")
-            or "depan"
-        )
+        for cam, btn in self._cam_buttons.items():
+            if btn.get_active():
+                return cam
+        return (self.view or {}).get("camera") or "depan"
 
     def _current_size(self) -> str:
-        return (
-            self.combo_size.get_active_id()
-            or (self.view or {}).get("size")
-            or "1280x720"
-        )
+        for size, btn in self._size_buttons.items():
+            if btn.get_active():
+                return size
+        return (self.view or {}).get("size") or "1280x720"
 
     def _start_stream(self) -> None:
         camera, size = self._current_camera(), self._current_size()
@@ -684,14 +1045,57 @@ class HPKameraApplication(Gtk.Application):
         label = "Menerapkan kamera" if was_active else "Menyimpan pilihan"
         self._run_action(label, action)
 
-    def _on_combo_changed(self, *_args: Any) -> None:
-        if self._updating or self.busy or self.view is None:
+    def _on_camera_button_toggled(self, btn: Gtk.ToggleButton, camera: str) -> None:
+        if self._updating:
             return
-        camera, size = self._current_camera(), self._current_size()
-        view = self.view
-        if camera == view["camera"] and size == view["size"]:
+        if not btn.get_active():
+            if self.view is not None and camera == self.view["camera"]:
+                self._updating = True
+                try:
+                    self._set_toggle_group(self._cam_buttons, camera)
+                finally:
+                    self._updating = False
             return
-        self._apply_camera_size(camera, size)
+        if self.busy or self.view is None or camera == self.view["camera"]:
+            if self.view is not None and not self.busy:
+                self._updating = True
+                try:
+                    self._set_toggle_group(self._cam_buttons, self.view["camera"])
+                finally:
+                    self._updating = False
+            return
+        self._updating = True
+        try:
+            self._set_toggle_group(self._cam_buttons, camera)
+        finally:
+            self._updating = False
+        self._apply_camera_size(camera, self._current_size())
+
+    def _on_size_button_toggled(self, btn: Gtk.ToggleButton, size: str) -> None:
+        if self._updating:
+            return
+        if not btn.get_active():
+            if self.view is not None and size == self.view["size"]:
+                self._updating = True
+                try:
+                    self._set_toggle_group(self._size_buttons, size)
+                finally:
+                    self._updating = False
+            return
+        if self.busy or self.view is None or size == self.view["size"]:
+            if self.view is not None and not self.busy:
+                self._updating = True
+                try:
+                    self._set_toggle_group(self._size_buttons, self.view["size"])
+                finally:
+                    self._updating = False
+            return
+        self._updating = True
+        try:
+            self._set_toggle_group(self._size_buttons, size)
+        finally:
+            self._updating = False
+        self._apply_camera_size(self._current_camera(), size)
 
     def _on_menu_camera_toggled(
         self, item: Gtk.RadioMenuItem, camera: str
@@ -742,8 +1146,10 @@ class HPKameraApplication(Gtk.Application):
         except ctl.BackendError as exc:
             self._set_error(str(exc))
             self._updating = True
-            switch.set_active(not enabled)
-            self._updating = False
+            try:
+                switch.set_active(not enabled)
+            finally:
+                self._updating = False
             return
         self._set_error("")
 
