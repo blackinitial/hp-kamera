@@ -57,7 +57,7 @@ if command -v gsettings >/dev/null 2>&1; then
   fi
 fi
 rm -rf "$EXT_DIR"
-rm -f "$CACHE_DIR/island-active" "$CACHE_DIR"/island-*.pid
+rm -f "$CACHE_DIR/island-active" "$CACHE_DIR/island-hidden" "$CACHE_DIR"/island-*.pid
 rmdir "$CACHE_DIR" 2>/dev/null || true
 if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
