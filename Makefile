@@ -17,7 +17,7 @@ test:
 
 syntax:
 	bash -n bin/hp-kamera install.sh uninstall.sh
-	$(PYTHON) -m py_compile src/hp_kamera_ctl.py src/hp_kamera_preview.py src/hp_kamera_app.py
+	$(PYTHON) -m py_compile src/hp_kamera_ctl.py src/hp_kamera_prefs.py src/hp_kamera_preview.py src/hp_kamera_app.py
 
 desktop-validate:
 	desktop-file-validate data/hp-kamera.desktop data/hp-kamera-autostart.desktop

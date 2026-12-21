@@ -99,7 +99,7 @@ Pemasangan menyalin berkas ke `~/.local` milik pengguna (tanpa sudo) dan membuat
 
 - `~/.local/bin/hp-kamera` — backend CLI
 - `~/.local/bin/hp-kamera-app` — pembungkus aplikasi (menjalankan `python3` pada `~/.local/lib/hp-kamera/hp_kamera_app.py`)
-- `~/.local/lib/hp-kamera/` — kode aplikasi (`hp_kamera_app.py`, `hp_kamera_ctl.py`, `hp_kamera_preview.py`) & `style.css`
+- `~/.local/lib/hp-kamera/` — kode aplikasi (`hp_kamera_app.py`, `hp_kamera_ctl.py`, `hp_kamera_prefs.py`, `hp_kamera_preview.py`) & `style.css`
 - `~/.local/share/applications/hp-kamera.desktop` — satu-satunya launcher aplikasi (entri lama `hp-kamera-start.desktop` / `hp-kamera-stop.desktop` dihapus)
 - `~/.local/share/gnome-shell/extensions/hp-kamera@local/` — ekstensi island top bar (`metadata.json`, `extension.js`, `stylesheet.css`)
 - `~/.local/share/icons/hicolor/scalable/{apps,status}/hp-kamera*.svg` — ikon

@@ -17,10 +17,12 @@ Kamera virtual `HP_Kamera` langsung dikenali Zoom, Google Chrome/Chromium, Firef
 - **Deteksi otomatis HP apa pun** — tidak terikat merek/serial. Mencari lewat USB, alamat Wi-Fi tersimpan, mDNS `_adb`, dan pemindaian port `5555` di jaringan lokal.
 - **USB atau nirkabel** — otomatis pindah ke ADB Wi-Fi bila HP dan PC berada di jaringan yang sama, atau pasangkan tanpa kabel sekalipun lewat `hp-kamera pair` (Android 11+).
 - **Mode otomatis (systemd user)** — begitu HP tersambung saat layar terbuka, kamera langsung menyala tanpa klik apa pun.
-- **Island top bar modern** — ekstensi GNOME Shell `hp-kamera@local` menampilkan pil kaca gelap dengan status HP/kamera, titik LIVE berdenyut, dan popup menu: mulai/hentikan kamera, kamera depan/belakang, resolusi, mode otomatis, serta tombol buka Panel Kontrol.
+- **Island top bar modern** — ekstensi GNOME Shell `hp-kamera@local` menampilkan pil kaca dengan status HP/kamera, titik LIVE berdenyut, dan popup menu: mulai/hentikan kamera, kamera depan/belakang, resolusi, mode otomatis, tombol tema **gelap/terang**, bahasa **Indonesia/English**, tombol buka Panel Kontrol, dan **Keluar aplikasi**.
 - **Satu ikon panel, satu launcher** — AppIndicator otomatis disembunyikan (status PASSIVE) saat island aktif sehingga hanya satu kontrol di top bar dan tidak ada ikon ganda; hanya ada satu launcher **HP Kamera** di menu aplikasi, dan dock menampilkan ikon/nama **HP Kamera**.
 - **Pratinjau langsung kamera** — jendela kontrol menampilkan feed kamera aktif dari `HP_Kamera` (GStreamer → `appsink`) dengan pil status **LIVE** yang berdenyut, info model/kamera/resolusi, dan placeholder animatif saat kamera belum/tidak aktif. Pratinjau otomatis berhenti saat jendela disembunyikan ke panel.
-- **Jendela kontrol modern** — tema gelap *deep slate*, pemilih kamera tersegmentasi, chip resolusi 2×2, tile informasi, satu tombol utama Mulai/Hentikan, tanpa tombol duplikat; transisi halus (crossfade pratinjau, slide bar info/error, spinner tombol).
+- **Jendela kontrol modern & membulat** — sudut membulat di keempat sisi, tema **gelap *deep slate*** atau **terang** (tombol matahari/bulan), bahasa **Indonesia/English** (tombol `ID`/`EN`), pemilih kamera tersegmentasi, chip resolusi 2×2, tile informasi, satu tombol utama Mulai/Hentikan, tombol keluar aplikasi, tanpa tombol duplikat; transisi halus (crossfade pratinjau, slide bar info/error, spinner tombol).
+- **Ganti kamera/resolusi cepat & anti-balik** — pilihan kamera+resolusi dikirim dalam satu perintah `start`; saat stream aktif tidak ada `preset` tambahan, dan pilihan tidak tertimpa status lama. Jendela scrcpy `M20xxx` tidak lagi muncul di desktop (`--no-window --no-audio`).
+- **Preferensi tersinkron** — tema dan bahasa disimpan di `~/.config/hp-kamera/prefs.json` dan dipakai bersama aplikasi serta island; ubah di salah satu, yang lain mengikuti.
 - **Tahan masalah umum** — layar terkunci (menunggu lalu menyegarkan stream otomatis), izin debugging belum diberikan, HP reboot memutus ADB TCP, resolusi yang tidak didukung.
 - **Bisa berganti-ganti HP** — backend memilih perangkat ADB yang tersedia; `HP_KAMERA_SERIAL` untuk memilih tertentu bila ada lebih dari satu.
 
@@ -84,6 +86,7 @@ Panduan lengkap: [docs/USAGE.md](docs/USAGE.md).
 ```text
 bin/hp-kamera                     Backend CLI (bash)
 src/hp_kamera_ctl.py              Wrapper backend + logika presentasi (tanpa GTK)
+src/hp_kamera_prefs.py            Preferensi tema/bahasa + kamus terjemahan ID/EN
 src/hp_kamera_preview.py          Pratinjau GStreamer → Gtk.Image (dengan fallback)
 src/hp_kamera_app.py              Aplikasi GTK 3 + AppIndicator cadangan
 extension/                        Ekstensi island GNOME Shell (hp-kamera@local)

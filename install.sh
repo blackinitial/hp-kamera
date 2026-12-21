@@ -46,6 +46,7 @@ install -m 0755 "$ROOT/bin/hp-kamera" "$BIN_DIR/hp-kamera"
 
 # 2) Kode aplikasi Python + CSS
 install -m 0644 "$ROOT/src/hp_kamera_ctl.py" "$LIB_DIR/hp_kamera_ctl.py"
+install -m 0644 "$ROOT/src/hp_kamera_prefs.py" "$LIB_DIR/hp_kamera_prefs.py"
 install -m 0644 "$ROOT/src/hp_kamera_preview.py" "$LIB_DIR/hp_kamera_preview.py"
 install -m 0644 "$ROOT/src/hp_kamera_app.py" "$LIB_DIR/hp_kamera_app.py"
 install -m 0644 "$ROOT/data/style.css" "$LIB_DIR/style.css"

@@ -23,7 +23,7 @@ tail -n 30 ~/.local/state/hp-kamera/daemon.log
 ## Layar HP terkunci
 
 - **Gejala:** ikon peringatan, judul `Layar HP terkunci`.
-- Buka kunci layar HP. Dalam mode otomatis, daemon menunggu hingga 45 detik lalu menyegarkan stream otomatis. Tanpa mode otomatis, klik Mulai Kamera lagi setelah membuka kunci.
+- Buka kunci layar HP. Dalam mode otomatis, daemon menunggu hingga 45 detik lalu menyegarkan stream otomatis. Tanpa mode otomatis, klik Mulai Kamera lagi setelah membuka kunci. Backend juga menulis `stay_on_while_plugged_in=7` sekali saat menyiapkan HP dan mengembalikannya ke `2` saat `stop`.
 - Untuk panggilan panjang, ubah Setelan HP agar layar tidak cepat mati, atau aktifkan *tetap terjaga saat mengisi daya*.
 
 ## Izin debugging diperlukan
@@ -93,7 +93,20 @@ tail -n 30 ~/.local/state/hp-kamera/daemon.log
   ```
   Hanya `hp-kamera.desktop` yang boleh tersisa (satu di applications, satu salinan shortcut di Desktop).
 - Segarkan database menu: `update-desktop-database ~/.local/share/applications`.
-- Jika dock masih menampilkan nama `hp_kamera_app.py` atau ikon generik: pastikan aplikasi yang berjalan adalah versi terbaru (`hp-kamera-app --version` → `1.2.0`), launcher memuat `StartupWMClass=hp-kamera`, lalu tutup semua jendela HP Kamera dan buka lagi dari menu aplikasi. Proses baru menetapkan app_id/WM_CLASS `hp-kamera` saat mulai.
+- Jika dock masih menampilkan nama `hp_kamera_app.py` atau ikon generik: pastikan aplikasi yang berjalan adalah versi terbaru (`hp-kamera-app --version` → `1.3.0`), launcher memuat `StartupWMClass=hp-kamera`, lalu tutup semua jendela HP Kamera dan buka lagi dari menu aplikasi. Proses baru menetapkan app_id/WM_CLASS `hp-kamera` saat mulai.
+
+## Tema, bahasa, atau tombol keluar
+
+- Tema (gelap/terang) dan bahasa (Indonesia/English) disimpan di `~/.config/hp-kamera/prefs.json`, mis. `{"theme":"light","lang":"en"}`. Aplikasi dan island membaca berkas yang sama; aplikasi memeriksa mtime tiap 2 detik dan island tiap polling.
+- Jika tampilan tidak ikut berubah: pastikan berkas valid (nilai tema selain `dark`/`light` atau bahasa selain `id`/`en` otomatis dikembalikan ke default `dark`/`id`); ubah lewat tombol tema/bahasa di header jendela atau menu island. Menghapus berkas mengembalikan default.
+- Tombol **×** di header hanya menyembunyikan jendela ke panel. Untuk menghentikan aplikasi sepenuhnya, gunakan tombol daya di header, item **Keluar dari Aplikasi** di menu tray/island, atau `hp-kamera-app --quit`.
+- Jika island masih memakai tampilan/tombol versi lama setelah pembaruan: jalankan `./install.sh` lalu logout/login sekali (atau `hp-kamera-app --quit` lalu buka ulang aplikasi untuk memuat versi baru).
+
+## Jendela `M20xxx` / scrcpy tidak muncul atau kamera mati-hidup
+
+- Jendela scrcpy sengaja tidak ditampilkan: backend menjalankan `scrcpy` dengan `--no-window --no-audio` (pratinjau ada di jendela kontrol). Ini normal.
+- Bila kamera sempat mati-hidup berulang: pastikan memakai `hp-kamera` 1.3.0 (`hp-kamera version`) yang membungkus `scrcpy` dengan `stdbuf -oL -eL` dan membaca status sink v4l2 dengan benar. Jalankan ulang `./install.sh` bila versi masih lama.
+- Bila ganti kamera/resolusi terasa lambat: start dingin lewat Wi-Fi bisa memakan ±10 detik saat pertama menghubungkan ADB, sedangkan ganti ukuran/kamera biasanya ±4–7 detik dan `stop` ±0,35 detik. Hindari mengetuk berulang saat aksi masih berjalan; di island klik berikutnya diantrikan otomatis.
 
 ## Ikon tidak muncul di top bar (mode AppIndicator cadangan)
 

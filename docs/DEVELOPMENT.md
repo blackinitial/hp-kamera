@@ -40,39 +40,41 @@ make desktop-validate  # validasi berkas .desktop
 make check             # semuanya
 ```
 
-Cakupan test saat ini (`tests/test_ctl.py`):
+Cakupan test saat ini (`tests/test_ctl.py`, 30 test):
 
 - `PresentationTests` — `mode_label`, `auto_status_text`, `device_summary`, `SIZE_PRESETS`/`size_ratio`/`size_preset`, helper format & label, `state_key`, dan seluruh cabang `derive_state` (termasuk `active_camera`, `active_size`, `frame_ratio`).
 - `ControllerTests` — pembentukan argumen CLI, parsing JSON, JSON tidak valid, exit code gagal, biner hilang, timeout.
 - `AutostartTests` — membuat/menghapus berkas autostart dan membaca `X-GNOME-Autostart-enabled=false`.
+- `PrefsTests` — nilai default, berkas rusak/nilai tidak valid, simpan + muat, path tetap `~/.config/hp-kamera/prefs.json` meski `XDG_CONFIG_HOME` berbeda, `translate` ID/EN dan format placeholder.
+- `EnglishPresentationTests` — `derive_state`, label kamera, ringkasan status, dan presentasi berbahasa Inggris.
 
 Pengujian manual yang disarankan sebelum rilis:
 
-1. `bash -n bin/hp-kamera install.sh uninstall.sh`.
+1. `bash -n bin/hp-kamera install.sh uninstall.sh` dan `node --check` pada salinan `extension/extension.js` ber-ekstensi `.mjs`.
 2. Pasang ke prefix sementara lalu validasi isi:
    ```bash
    PREFIX=/tmp/hp-prefix XDG_CONFIG_HOME=/tmp/hp-cfg XDG_DESKTOP_DIR=/tmp/hp-desk ./install.sh
-   /tmp/hp-prefix/bin/hp-kamera-app --version
+   /tmp/hp-prefix/bin/hp-kamera-app --version   # HP Kamera 1.3.0
    ```
 3. Jalankan aplikasi dari prefix terpasang dengan `HP_KAMERA_BIN` diarahkan ke salinan backend, lalu pastikan:
    - nama D-Bus `id.hpkamera.Control` muncul (`busctl --user list | grep hpkamera`);
    - `org.kde.StatusNotifierWatcher` mencatat item `hp_kamera` **hanya bila** ekstensi island tidak aktif (`gdbus call --session --dest org.kde.StatusNotifierWatcher --object-path /StatusNotifierWatcher --method org.freedesktop.DBus.Properties.Get org.kde.StatusNotifierWatcher RegisteredStatusNotifierItems`);
-   - penanda `~/.cache/hp-kamera/island-active` ada (mtime segar) saat ekstensi aktif dan AppIndicator tersembunyi (status PASSIVE); menghapus penanda saat aplikasi berjalan memunculkan kembali AppIndicator cadangan (ACTIVE).
+   - penanda `~/.cache/hp-kamera/island-active` ada (mtime segar) saat ekstensi aktif dan AppIndicator tersembunyi (status PASSIVE); menghapus penanda saat aplikasi berjalan memunculkan kembali AppIndicator cadangan (ACTIVE);
    - menu D-Bus memuat label yang diharapkan (`com.canonical.dbusmenu.GetLayout`).
-4. Uji ekstensi island tanpa logout dari sesi Wayland — jalankan GNOME Shell bersarang di sesi D-Bus terpisah lalu ambil tangkapan layar lewat ekstensi uji sementara:
+   - `hp-kamera-app --quit` benar-benar menghentikan proses aplikasi yang berjalan (dan `pgrep -af hp_kamera_app.py` kosong).
+   - ubah `~/.config/hp-kamera/prefs.json` (mis. `{"theme":"light","lang":"en"}`) saat aplikasi berjalan → jendela dan menu tray berganti dalam ≤ 2 dtk tanpa restart; tombol tema/bahasa/keluar di header bekerja.
+4. Uji ekstensi island tanpa logout dari sesi Wayland — jalankan GNOME Shell bersarang di sesi D-Bus terpisah:
    ```bash
    dbus-run-session -- gnome-shell --nested --wayland --mode=user
-   # di sesi lain: gdbus call --session --dest org.gnome.Shell.Screenshot \
-   #   --object-path /org/gnome/Shell/Screenshot \
-   #   --method org.gnome.Shell.Screenshot.Screenshot false false /tmp/island.png
    ```
-   Pastikan `journalctl` tidak memuat `CRITICAL`/`TypeError` untuk `hp-kamera@local`; cek pil `LIVE`/`Kamera` tidak terpotong dan popup menu (status, tombol, kamera, resolusi, switch) tampil rapi. Uji juga dengan `scrcpy` palsu (`exec -a "scrcpy --camera-id=1 --camera-size=640x480 --v4l2-sink=/dev/video10" sleep 60`) agar `status --json` melaporkan stream aktif.
+   Untuk menguji UI di lingkungan yang membatasi D-Bus `org.gnome.Shell.Screenshot` (AccessDenied di Wayland/GNOME 46), pasang ekstensi uji sementara di `XDG_DATA_HOME` terpisah yang memanggil `new Shell.Screenshot().screenshot(false, stream, null, callback)` dari dalam proses Shell dan memicu `menu.open()`/`menu.close()`/klik tombol via file perintah; atau jalankan lewat sesi login nyata lalu ambil tangkapan layar manual. Pastikan log tidak memuat `CRITICAL`/`TypeError` untuk `hp-kamera@local`; cek pil (`LIVE`/`Siap`/`Ready`) tidak terpotong, popup menu rapi di tema gelap dan terang, label `ID`/`EN` berganti, serta tombol tema, bahasa, dan `Keluar aplikasi` bekerja. Untuk menguji pemilihan kamera/resolusi cepat, arahkan `PATH` ke `hp-kamera` palsu dan kirim dua klik beruntun (mis. `Back` lalu `480p`) saat sibuk: panggilan akhir harus `start belakang 640x480` tanpa kembali ke `depan`.
 5. Uji pratinjau di jendela kontrol:
-   - dengan stream aktif, pastikan pil **LIVE** dan frame kamera tampil, tidak ada warning CSS/GStreamer di log;
+   - dengan stream aktif, pastikan panggung pratinjau bergradien gelap, pil **LIVE**, dan frame kamera tampil, tidak ada warning CSS/GStreamer di log;
    - tanpa HP, bisa memakai writer sintetis `gst-launch-1.0 videotestsrc is-live=true ! video/x-raw,format=YUY2,width=640,height=480,framerate=15/1 ! v4l2sink device=/dev/video10` (hentikan daemon otomatis dulu);
-   - tutup jendela ke tray → `fuser /dev/video10` tidak lagi menampilkan proses Python aplikasi; buka lagi → pratinjau tersambung kembali.
-5. Uji dengan HP sungguhan: USB, Wi-Fi, layar terkunci, ganti kamera/resolusi, dan situs SSCASN di Chrome.
-6. Di sesi nyata: logout/login setelah `./install.sh`, verifikasi hanya ada satu pil island di top bar, satu launcher **HP Kamera** di menu aplikasi, dan dock menampilkan ikon/nama **HP Kamera** saat jendela kontrol dibuka.
+   - tutup jendela ke tray → `fuser /dev/video10` tidak lagi menampilkan proses Python aplikasi; buka lagi → pratinjau tersambung kembali;
+   - cek keempat sudut jendela membulat rapi (tanpa celah hitam di bawah headerbar) di tema gelap dan terang.
+6. Uji dengan HP sungguhan: USB, Wi-Fi, layar terkunci, ganti kamera/resolusi (termasuk belakang → resolusi lain tidak boleh kembali ke depan), latensi, tidak ada jendela `M20xxx` scrcpy, dan situs SSCASN di Chrome.
+7. Di sesi nyata: logout/login setelah `./install.sh`, verifikasi hanya ada satu pil island di top bar, satu launcher **HP Kamera** di menu aplikasi, dan dock menampilkan ikon/nama **HP Kamera** saat jendela kontrol dibuka.
 
 ## Konvensi kode
 
@@ -95,11 +97,11 @@ Pengujian manual yang disarankan sebelum rilis:
 
 ## Berkas yang dipasang
 
-`install.sh` menaruh kode aplikasi dalam satu direktori datar `~/.local/lib/hp-kamera/` (`hp_kamera_app.py`, `hp_kamera_ctl.py`, `hp_kamera_preview.py`, `style.css`), ekstensi island di `~/.local/share/gnome-shell/extensions/hp-kamera@local/` (`metadata.json`, `extension.js`, `stylesheet.css`), dan satu launcher `hp-kamera.desktop` (`StartupWMClass=hp-kamera`). Saat dijalankan dari repo, aplikasi mencari `data/style.css` dan `data/icons` di direktori induk; saat terpasang, di direktori yang sama — jaga agar kedua tata letak tetap bekerja.
+`install.sh` menaruh kode aplikasi dalam satu direktori datar `~/.local/lib/hp-kamera/` (`hp_kamera_app.py`, `hp_kamera_ctl.py`, `hp_kamera_prefs.py`, `hp_kamera_preview.py`, `style.css`), ekstensi island di `~/.local/share/gnome-shell/extensions/hp-kamera@local/` (`metadata.json`, `extension.js`, `stylesheet.css`), dan satu launcher `hp-kamera.desktop` (`StartupWMClass=hp-kamera`). Saat dijalankan dari repo, aplikasi mencari `data/style.css` dan `data/icons` di direktori induk; saat terpasang, di direktori yang sama — jaga agar kedua tata letak tetap bekerja. Preferensi runtime (tema & bahasa) berada di `~/.config/hp-kamera/prefs.json` dan dipakai bersama aplikasi serta ekstensi.
 
 ## Rilis
 
 1. Perbarui `VERSION` di `bin/hp-kamera`, `APP_VERSION` di `src/hp_kamera_ctl.py`, (bila perlu) `version` di `extension/metadata.json`, dan `CHANGELOG.md`.
 2. Jalankan `make check`.
 3. Uji pemasangan di prefix sementara dan uji manual dengan HP, termasuk ekstensi lewat GNOME Shell bersarang.
-4. Commit dan beri tag, mis. `git tag -a v1.2.0 -m "HP Kamera 1.2.0"`.
+4. Commit dan beri tag, mis. `git tag -a v1.3.0 -m "HP Kamera 1.3.0"`.

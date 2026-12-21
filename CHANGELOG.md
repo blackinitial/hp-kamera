@@ -2,6 +2,35 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [1.3.0] — 2026-12-21
+
+### Ditambahkan
+
+- **Mode terang/gelap (night/light) di aplikasi dan island** — preferensi tema disimpan di `~/.config/hp-kamera/prefs.json` (`{"theme":"dark|light","lang":"id|en"}`, default gelap/Indonesia, penulisan atomik lewat modul baru `src/hp_kamera_prefs.py`):
+  - aplikasi: tombol header bergambar matahari (mode gelap) / bulan (mode terang) dengan tooltip `Mode terang`/`Mode gelap`/`Light mode`/`Dark mode`;
+  - ekstensi island: tombol tema di header menu; kelas `.light` mengganti permukaan pil dan popup menjadi kaca terang;
+  - jendela kontrol memakai CSS `decoration` + `window.hp-window.light` untuk seluruh permukaan, header, tombol, tile, panel samping, chip, switch, dan kartu tips; panggung pratinjau tetap gelap di kedua tema agar frame kamera kontras.
+- **Dukungan bahasa Indonesia & Inggris** — terjemahan `EN` untuk status, menu tray, header, tombol, placeholder, tooltip, dan footer di aplikasi maupun popup island. Tombol `ID`/`EN` ada di header aplikasi dan footer menu island; perubahan dari satu pihak terbaca pihak lain (aplikasi memeriksa mtime `prefs.json` tiap polling 2 dtk, ekstensi membaca/menulis berkas yang sama).
+- **Tombol keluar aplikasi** — tombol header (ikon daya, tooltip `Keluar dari aplikasi`/`Quit app`), item menu tray `Keluar dari Aplikasi`/`Quit App`, tombol footer island `Keluar aplikasi`/`Quit app` yang memanggil `hp-kamera-app --quit`, serta opsi CLI baru `hp-kamera-app --quit`. Menutup jendela (×) tetap menyembunyikan ke panel.
+- **Sudut membulat penuh di keempat sisi jendela kontrol** — `decoration { border-radius: 18px }`, headerbar `18px 18px 0 0`, dan seluruh elemen panel/sidebar/chip/tile ikut membulat; tanpa celah hitam di bawah headerbar.
+- **Unit test preferensi & presentasi Inggris** (`tests/test_ctl.py`): `PrefsTests` (default, berkas rusak/nilai tidak valid, simpan+muat, path tetap `~/.config/hp-kamera/prefs.json` meski `XDG_CONFIG_HOME` berbeda, `translate` ID/EN) dan `EnglishPresentationTests` (`derive_state`/label/status berbahasa Inggris). Total menjadi **30 test**; `hp_kamera_prefs.py` ikut diperiksa `make syntax` dan dipasang `install.sh`.
+
+### Diubah
+
+- **Perpindahan kamera/resolusi lebih cepat** — backend menjalankan scrcpy dengan `stdbuf -oL -eL` dan `--no-window --no-audio`, `phone_wake_prep` kini satu putaran ADB (`settings put global stay_on_while_plugged_in 7`, cek wake, `wm dismiss-keyguard`), `stay_awake_on`/`stay_awake_off` menulis setting sekali, dan `stop` menunggu maksimal 1 dtk (terukur: stop ±0,35 dtk, ganti ukuran ±4,9 dtk, ganti kamera ±6,5 dtk di Wi-Fi; start dingin ±10 dtk).
+- **Pilihan kamera/resolusi di aplikasi** — saat stream aktif, ganti kamera/resolusi hanya memanggil `controller.start(kamera, ukuran)` tanpa `preset` terpisah sehingga tidak ada proses tambahan.
+- **Ekstensi island** — pilihan kamera/resolusi optimistis (`_desiredCamera`/`_desiredSize`), klik yang masuk saat sibuk diantrikan (`_queued`), dan `_activeOverride` mencegah polling lama menimpa pilihan baru; saat stream aktif hanya satu panggilan `start <kamera> <ukuran>`.
+- **CSS island lebih presisi** — inset konten seragam 6 px untuk header, tombol aksi, bagian, segmen, chip, switch, dan footer; padding item menu dibatasi khusus `.hp-kamera-menu`; pil lebih rapat (`padding: 3px 9px`); dukungan tema terang dan label Inggris.
+- **Jendela kontrol** — panggung pratinjau dibungkus `Gtk.Box` berkelas `preview-stage` (di GTK 3 `GtkOverlay` tidak menggambar latar CSS sehingga latar gradien, border, dan radius panggung sebelumnya tidak tampil); teks placeholder kembali kontras di mode terang.
+- Versi backend `hp-kamera` dan aplikasi menjadi **1.3.0**; dokumentasi (README, INSTALL, USAGE, ARCHITECTURE, DEVELOPMENT, TROUBLESHOOTING) diperbarui.
+
+### Diperbaiki
+
+- **Kamera belakang + pilih resolusi malah kembali ke kamera depan** — ekstensi dan aplikasi tidak lagi menimpa pilihan baru dengan status lama saat stream dimulai ulang; pilihan kamera dan ukuran dikirim bersamaan dalam satu perintah `start belakang <ukuran>` dan polling berikutnya mengonfirmasi keadaan nyata.
+- **Jendela `M20xxx` scrcpy muncul dan kamera mati-hidup berulang** — `--no-window --no-audio` mencegah jendela scrcpy tampil di desktop, dan output `stdbuf -oL -eL` membuat backend membaca status sink v4l2 apa adanya sehingga tidak salah mengira scrcpy gagal lalu mematikan-menyalakan kamera berulang.
+- **Celah hitam kecil di sudut bawah headerbar** — `border-radius` dihapus dari node `window` (perataan sudut cukup lewat `decoration`), sehingga tidak ada lagi segitiga hitam di pertemuan headerbar dan konten.
+- **Judul placeholder tak terlihat di mode terang** — latar panggung pratinjau kini benar-benar dirender, sehingga teks terang placeholder tampil di atas panggung gelap.
+
 ## [1.2.0] — 2026-12-21
 
 ### Ditambahkan

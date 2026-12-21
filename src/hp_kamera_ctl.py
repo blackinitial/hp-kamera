@@ -14,10 +14,12 @@ import sys
 from pathlib import Path
 from typing import Any, Optional
 
+import hp_kamera_prefs as prefs
+
 APP_ID = "id.hpkamera.Control"
 GNOME_EXTENSION_UUID = "hp-kamera@local"
 APP_NAME = "HP Kamera"
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.3.0"
 AUTOSTART_FILENAME = "hp-kamera-app.desktop"
 
 # (nilai backend, label di UI)
@@ -193,15 +195,15 @@ def mode_label(mode: Optional[str]) -> str:
     return {"usb": "USB", "wifi": "Wi-Fi"}.get(mode or "", "-")
 
 
-def auto_status_text(status: dict[str, Any]) -> str:
+def auto_status_text(status: dict[str, Any], lang: str = "id") -> str:
     auto = status.get("auto") or {}
     if not auto.get("enabled"):
-        return "Mati"
+        return prefs.translate(lang, "Mati")
     if auto.get("paused"):
-        return "Aktif — dijeda (kamera dihentikan)"
+        return prefs.translate(lang, "Aktif — dijeda (kamera dihentikan)")
     if not auto.get("active"):
-        return "Aktif — layanan tidak berjalan"
-    return "Aktif"
+        return prefs.translate(lang, "Aktif — layanan tidak berjalan")
+    return prefs.translate(lang, "Aktif")
 
 
 def _split_size(size: Optional[str]) -> Optional[tuple[int, int]]:
@@ -236,10 +238,10 @@ def parse_format_size(fmt: Optional[str]) -> Optional[tuple[int, int]]:
     return (w, h) if w > 0 and h > 0 else None
 
 
-def format_summary(fmt: Optional[str]) -> str:
+def format_summary(fmt: Optional[str], lang: str = "id") -> str:
     """Ringkas format v4l2: "640/480,'YU12' (...)" -> "640×480 · YU12"."""
     if not fmt or fmt == "-":
-        return "tidak diketahui"
+        return prefs.translate(lang, "tidak diketahui")
     match = re.search(r"(\d+)\s*/\s*(\d+)(?:,\s*'([^']+)')?", fmt)
     if not match:
         return fmt.strip()
@@ -255,9 +257,12 @@ def size_preset(size: Optional[str]) -> dict[str, Any]:
     return {"name": size or "-", "tag": "", "ratio": size_ratio(size)}
 
 
-def camera_label(camera: Optional[str], short: bool = False) -> str:
+def camera_label(
+    camera: Optional[str], short: bool = False, lang: str = "id"
+) -> str:
     table = CAMERA_SHORT if short else CAMERA_LONG
-    return table.get(camera or "", camera or "Depan")
+    label = table.get(camera or "", camera or "Depan")
+    return prefs.translate(lang, label)
 
 
 def state_key(view: dict[str, Any]) -> str:
@@ -275,23 +280,26 @@ def state_key(view: dict[str, Any]) -> str:
     return "waiting"
 
 
-def device_summary(status: dict[str, Any]) -> str:
+def device_summary(status: dict[str, Any], lang: str = "id") -> str:
     adb = status.get("adb") or {}
     if adb.get("connected"):
         model = adb.get("model") or "Android"
         serial = adb.get("serial") or ""
         return f"{model} ({serial})" if serial else model
     if adb.get("unauthorized"):
-        return "Terhubung, menunggu izin debugging"
-    return "Tidak terdeteksi"
+        return prefs.translate(lang, "Terhubung, menunggu izin debugging")
+    return prefs.translate(lang, "Tidak terdeteksi")
 
 
-def derive_state(status: dict[str, Any]) -> dict[str, Any]:
+def derive_state(status: dict[str, Any], lang: str = "id") -> dict[str, Any]:
     """Ubah status JSON backend menjadi state tampilan untuk tray & jendela."""
     adb = status.get("adb") or {}
     stream = status.get("stream") or {}
     auto = status.get("auto") or {}
     device = status.get("device") or {}
+
+    def tr(text: str, **kwargs: Any) -> str:
+        return prefs.translate(lang, text, **kwargs)
 
     connected = bool(adb.get("connected"))
     unauthorized = bool(adb.get("unauthorized"))
@@ -304,40 +312,54 @@ def derive_state(status: dict[str, Any]) -> dict[str, Any]:
 
     if active and locked:
         level, icon = "warning", ICON_WARNING
-        title = "Layar HP terkunci"
-        subtitle = "Buka kunci layar HP. Kamera akan disegarkan otomatis setelah terbuka."
+        title = tr("Layar HP terkunci")
+        subtitle = tr(
+            "Buka kunci layar HP. Kamera akan disegarkan otomatis setelah terbuka."
+        )
     elif active:
         level, icon = "active", ICON_ACTIVE
-        title = "Kamera aktif"
-        subtitle = (
-            f"{model} via {mode} — pilih 'HP_Kamera' di Zoom, Chrome, Meet, atau OBS."
+        title = tr("Kamera aktif")
+        subtitle = tr(
+            "{model} via {mode} — pilih 'HP_Kamera' di Zoom, Chrome, Meet, atau OBS.",
+            model=model,
+            mode=mode,
         )
     elif unauthorized:
         level, icon = "warning", ICON_WARNING
-        title = "Izin debugging diperlukan"
-        subtitle = "Buka layar HP lalu ketuk 'Izinkan' pada dialog debugging."
+        title = tr("Izin debugging diperlukan")
+        subtitle = tr("Buka layar HP lalu ketuk 'Izinkan' pada dialog debugging.")
     elif connected and locked:
         level, icon = "warning", ICON_WARNING
-        title = "Layar HP terkunci"
-        subtitle = "Buka kunci layar HP agar kamera bisa dipakai."
+        title = tr("Layar HP terkunci")
+        subtitle = tr("Buka kunci layar HP agar kamera bisa dipakai.")
     elif connected:
         level, icon = "idle", ICON_IDLE
-        title = "HP terhubung"
+        title = tr("HP terhubung")
         if auto_on:
-            subtitle = f"{model} via {mode} — kamera akan aktif otomatis."
+            subtitle = tr("{model} via {mode} — kamera akan aktif otomatis.", model=model, mode=mode)
         else:
-            subtitle = f"{model} via {mode} — klik Mulai Kamera untuk mengaktifkan."
+            subtitle = tr(
+                "{model} via {mode} — klik Mulai Kamera untuk mengaktifkan.",
+                model=model,
+                mode=mode,
+            )
     elif paused:
         level, icon = "off", ICON_OFF
-        title = "Kamera dihentikan"
-        subtitle = "Mode otomatis dijeda. Klik Mulai Kamera untuk mengaktifkan lagi."
+        title = tr("Kamera dihentikan")
+        subtitle = tr(
+            "Mode otomatis dijeda. Klik Mulai Kamera untuk mengaktifkan lagi."
+        )
     else:
         level, icon = "off", ICON_OFF
-        title = "Menunggu HP"
+        title = tr("Menunggu HP")
         if auto_on:
-            subtitle = "Sambungkan HP lewat USB atau Wi-Fi (jaringan sama). Kamera aktif otomatis."
+            subtitle = tr(
+                "Sambungkan HP lewat USB atau Wi-Fi (jaringan sama). Kamera aktif otomatis."
+            )
         else:
-            subtitle = "Sambungkan HP lewat USB atau Wi-Fi, lalu klik Mulai Kamera."
+            subtitle = tr(
+                "Sambungkan HP lewat USB atau Wi-Fi, lalu klik Mulai Kamera."
+            )
 
     fmt = device.get("format") or "-"
     active_camera = stream.get("active_camera") or stream.get("camera") or "depan"

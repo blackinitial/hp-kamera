@@ -1,16 +1,21 @@
 /* HP Kamera Island — pill kamera di panel top bar.
- * Material gelap ala Isle: permukaan hampir hitam, garis tipis, aksen biru/cyan. */
+ * Material gelap ala Isle: permukaan hampir hitam, garis tipis, aksen biru/cyan.
+ * Varian .light mengikuti preferensi tema di ~/.config/hp-kamera/prefs.json. */
 
 .hp-kamera-panel {
   padding: 0 3px;
+  margin: 0;
   background-color: transparent;
   border: none;
   box-shadow: none;
+  -natural-hpadding: 4px;
+  -minimum-hpadding: 2px;
 }
 
 .hp-kamera-pill {
-  spacing: 7px;
-  padding: 3px 10px 3px 9px;
+  spacing: 6px;
+  margin: 0;
+  padding: 3px 9px;
   border-radius: 999px;
   background-color: rgba(22, 24, 30, 0.78);
   border: 1px solid rgba(255, 255, 255, 0.10);
@@ -47,7 +52,7 @@
 }
 
 .hp-kamera-pill-label {
-  min-width: 48px;
+  min-width: 46px;
   text-align: center;
   font-family: "Inter Variable";
   font-size: 12px;
@@ -79,8 +84,8 @@
 /* ---------- menu island ---------- */
 
 .hp-kamera-menu {
-  min-width: 306px;
-  padding: 8px;
+  min-width: 312px;
+  padding: 10px;
   border-radius: 20px;
   background-color: rgba(13, 15, 20, 0.97);
   border: 1px solid rgba(255, 255, 255, 0.10);
@@ -89,24 +94,49 @@
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.48);
 }
 
-.hp-kamera-header-item,
-.hp-kamera-action-item,
-.hp-kamera-section-item,
-.hp-kamera-control-item {
+/* Semua item polos: buang padding bawaan tema agar tepi kiri/kanan presisi. */
+.hp-kamera-menu .hp-kamera-header-item,
+.hp-kamera-menu .hp-kamera-action-item,
+.hp-kamera-menu .hp-kamera-section-item,
+.hp-kamera-menu .hp-kamera-control-item,
+.hp-kamera-menu .hp-kamera-footer-item {
   padding: 0;
   margin: 0;
+  min-height: 0;
+  spacing: 0;
   background-color: transparent;
   border: none;
+  border-radius: 0;
   box-shadow: none;
 }
 
 .hp-kamera-header {
   spacing: 3px;
-  padding: 6px 7px 10px 7px;
+  padding: 4px 6px 10px 6px;
 }
 
 .hp-kamera-header-top {
   spacing: 8px;
+}
+
+.hp-kamera-header-tool {
+  padding: 3px;
+  min-width: 20px;
+  min-height: 20px;
+  border-radius: 999px;
+  background-color: rgba(148, 163, 184, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition-duration: 140ms;
+}
+
+.hp-kamera-header-tool:hover {
+  background-color: rgba(148, 163, 184, 0.24);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.hp-kamera-header-tool-icon {
+  icon-size: 13px;
+  color: #cbd5e1;
 }
 
 .hp-kamera-header-dot {
@@ -142,7 +172,7 @@
 }
 
 .hp-kamera-badge {
-  min-width: 30px;
+  min-width: 36px;
   text-align: center;
   font-size: 9px;
   font-weight: 700;
@@ -173,7 +203,7 @@
 
 .hp-kamera-action-row {
   spacing: 8px;
-  padding: 0 5px 8px 5px;
+  padding: 0 6px 8px 6px;
 }
 
 .hp-kamera-button-inner {
@@ -253,14 +283,14 @@
   font-weight: 700;
   letter-spacing: 1.2px;
   color: rgba(148, 163, 184, 0.75);
-  padding: 4px 7px 3px 7px;
+  padding: 6px 6px 4px 6px;
 }
 
 /* ---------- kamera tersegmentasi ---------- */
 
 .hp-kamera-segment-row {
   spacing: 6px;
-  padding: 0 5px 8px 5px;
+  padding: 0 6px 8px 6px;
 }
 
 .hp-kamera-segment {
@@ -291,7 +321,7 @@
 
 .hp-kamera-chip-grid {
   spacing: 6px;
-  padding: 0 5px 8px 5px;
+  padding: 0 6px 8px 6px;
 }
 
 .hp-kamera-chip-row {
@@ -332,19 +362,235 @@
 
 /* ---------- switch mode otomatis ---------- */
 
-.hp-kamera-switch {
+.hp-kamera-menu .hp-kamera-switch {
   border-radius: 12px;
-  padding: 7px 7px 7px 9px;
-  margin-top: 2px;
+  padding: 7px 6px;
+  margin: 0;
   transition-duration: 150ms;
 }
 
-.hp-kamera-switch:hover {
+.hp-kamera-menu .hp-kamera-switch:hover {
   background-color: rgba(148, 163, 184, 0.10);
 }
 
-.hp-kamera-switch .popup-menu-item-label {
+.hp-kamera-menu .hp-kamera-switch .popup-menu-item-label {
   font-size: 13px;
   font-weight: 500;
   color: #e2e8f0;
+}
+
+/* ---------- footer: bahasa & keluar ---------- */
+
+.hp-kamera-footer-row {
+  spacing: 6px;
+  padding: 8px 6px 2px 6px;
+}
+
+.hp-kamera-footer-button {
+  padding: 7px 10px;
+  border-radius: 10px;
+  background-color: rgba(148, 163, 184, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  transition-duration: 140ms;
+}
+
+.hp-kamera-footer-button:hover {
+  background-color: rgba(148, 163, 184, 0.16);
+}
+
+.hp-kamera-footer-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(203, 213, 225, 0.9);
+}
+
+.hp-kamera-footer-button.hp-kamera-danger {
+  background-color: rgba(239, 68, 68, 0.12);
+  border-color: rgba(248, 113, 113, 0.24);
+}
+
+.hp-kamera-footer-button.hp-kamera-danger:hover {
+  background-color: rgba(239, 68, 68, 0.22);
+}
+
+.hp-kamera-footer-button.hp-kamera-danger .hp-kamera-footer-label {
+  color: #fca5a5;
+}
+
+/* ---------- mode terang ---------- */
+
+.hp-kamera-panel.light .hp-kamera-pill {
+  background-color: rgba(248, 250, 252, 0.94);
+  border-color: rgba(15, 23, 42, 0.12);
+  color: #0f172a;
+}
+
+.hp-kamera-panel.light:hover .hp-kamera-pill {
+  background-color: #ffffff;
+  border-color: rgba(15, 23, 42, 0.22);
+}
+
+.hp-kamera-panel.light.is-live .hp-kamera-pill {
+  background-gradient-direction: horizontal;
+  background-gradient-start: #dbeafe;
+  background-gradient-end: #cffafe;
+  border-color: rgba(59, 130, 246, 0.55);
+}
+
+.hp-kamera-panel.light.is-warn .hp-kamera-pill {
+  background-gradient-direction: horizontal;
+  background-gradient-start: #fef3c7;
+  background-gradient-end: #fde68a;
+  border-color: rgba(217, 119, 6, 0.5);
+}
+
+.hp-kamera-panel.light .hp-kamera-pill-icon,
+.hp-kamera-panel.light.is-live .hp-kamera-pill-icon {
+  color: #1d4ed8;
+}
+
+.hp-kamera-panel.light.is-warn .hp-kamera-pill-icon {
+  color: #b45309;
+}
+
+.hp-kamera-panel.light .hp-kamera-pill-label {
+  color: #0f172a;
+}
+
+.hp-kamera-panel.light.is-live .hp-kamera-dot {
+  background-color: #10b981;
+}
+
+.hp-kamera-panel.light.is-warn .hp-kamera-dot {
+  background-color: #f59e0b;
+}
+
+.hp-kamera-panel.light.is-idle .hp-kamera-dot {
+  background-color: #3b82f6;
+}
+
+.hp-kamera-panel.light .hp-kamera-dot {
+  background-color: #94a3b8;
+}
+
+.hp-kamera-menu.light {
+  background-color: rgba(248, 250, 252, 0.98);
+  border-color: rgba(15, 23, 42, 0.10);
+  color: #0f172a;
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.22);
+}
+
+.hp-kamera-menu.light .hp-kamera-title {
+  color: #0f172a;
+}
+
+.hp-kamera-menu.light .hp-kamera-subtitle {
+  color: #64748b;
+}
+
+.hp-kamera-menu.light .hp-kamera-badge {
+  background-color: #e2e8f0;
+  color: #475569;
+}
+
+.hp-kamera-menu.light .hp-kamera-badge.tone-live {
+  background-color: #d1fae5;
+  color: #047857;
+}
+
+.hp-kamera-menu.light .hp-kamera-badge.tone-warn {
+  background-color: #fef3c7;
+  color: #b45309;
+}
+
+.hp-kamera-menu.light .hp-kamera-badge.tone-idle {
+  background-color: #dbeafe;
+  color: #1d4ed8;
+}
+
+.hp-kamera-menu.light .hp-kamera-section {
+  color: #64748b;
+}
+
+.hp-kamera-menu.light .hp-kamera-secondary {
+  background-color: #e8eef7;
+  border-color: rgba(15, 23, 42, 0.08);
+  color: #334155;
+}
+
+.hp-kamera-menu.light .hp-kamera-secondary:hover {
+  background-color: #dde7f3;
+  border-color: rgba(15, 23, 42, 0.14);
+}
+
+.hp-kamera-menu.light .hp-kamera-segment,
+.hp-kamera-menu.light .hp-kamera-chip,
+.hp-kamera-menu.light .hp-kamera-footer-button {
+  background-color: #eef2f8;
+  border-color: rgba(15, 23, 42, 0.07);
+  color: #334155;
+}
+
+.hp-kamera-menu.light .hp-kamera-segment:hover,
+.hp-kamera-menu.light .hp-kamera-chip:hover,
+.hp-kamera-menu.light .hp-kamera-footer-button:hover {
+  background-color: #e2eaf5;
+}
+
+.hp-kamera-menu.light .hp-kamera-segment.checked,
+.hp-kamera-menu.light .hp-kamera-chip.checked {
+  background-color: rgba(59, 130, 246, 0.14);
+  border-color: #60a5fa;
+  color: #1d4ed8;
+}
+
+.hp-kamera-menu.light .hp-kamera-chip-title {
+  color: #1e293b;
+}
+
+.hp-kamera-menu.light .hp-kamera-chip-hint {
+  color: #64748b;
+}
+
+.hp-kamera-menu.light .hp-kamera-chip.checked .hp-kamera-chip-title {
+  color: #1d4ed8;
+}
+
+.hp-kamera-menu.light .hp-kamera-switch:hover {
+  background-color: rgba(15, 23, 42, 0.06);
+}
+
+.hp-kamera-menu.light .hp-kamera-switch .popup-menu-item-label {
+  color: #1e293b;
+}
+
+.hp-kamera-menu.light .hp-kamera-header-tool {
+  background-color: #eef2f8;
+  border-color: rgba(15, 23, 42, 0.08);
+}
+
+.hp-kamera-menu.light .hp-kamera-header-tool:hover {
+  background-color: #e2eaf5;
+  border-color: rgba(15, 23, 42, 0.16);
+}
+
+.hp-kamera-menu.light .hp-kamera-header-tool-icon {
+  color: #475569;
+}
+
+.hp-kamera-menu.light .hp-kamera-footer-label {
+  color: #334155;
+}
+
+.hp-kamera-menu.light .hp-kamera-footer-button.hp-kamera-danger {
+  background-color: #fee2e2;
+  border-color: #fecaca;
+}
+
+.hp-kamera-menu.light .hp-kamera-footer-button.hp-kamera-danger:hover {
+  background-color: #fdd5d5;
+}
+
+.hp-kamera-menu.light .hp-kamera-footer-button.hp-kamera-danger .hp-kamera-footer-label {
+  color: #b91c1c;
 }

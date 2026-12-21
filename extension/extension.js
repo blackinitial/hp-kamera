@@ -29,6 +29,84 @@ const CAMERAS = [
 
 const TONES = ['live', 'warn', 'idle', 'off'];
 
+// Terjemahan Inggris untuk teks UI island (kunci = teks Indonesia).
+const EN = {
+    'Menunggu HP': 'Waiting for phone',
+    'Sambungkan HP lewat USB atau Wi-Fi': 'Connect your phone via USB or Wi-Fi',
+    'Layar HP terkunci': 'Phone screen locked',
+    'Buka kunci layar HP untuk melanjutkan': 'Unlock the phone screen to continue',
+    'Kamera aktif': 'Camera active',
+    'Izin debugging': 'Debugging permission',
+    'Ketuk Izinkan pada dialog di HP': 'Tap Allow on the dialog on your phone',
+    'HP terhubung': 'Phone connected',
+    'siap dipakai': 'ready to use',
+    'Kamera dihentikan': 'Camera stopped',
+    'Mode otomatis dijeda': 'Auto mode paused',
+    'KUNCI': 'LOCKED',
+    'IZIN': 'PERM',
+    'SIAP': 'READY',
+    'JEDA': 'PAUSED',
+    'Kamera': 'Camera',
+    'Siap': 'Ready',
+    'Periksa': 'Check',
+    'Depan': 'Front',
+    'Belakang': 'Back',
+    'KAMERA': 'CAMERA',
+    'RESOLUSI': 'RESOLUTION',
+    'Mulai kamera': 'Start camera',
+    'Hentikan kamera': 'Stop camera',
+    'Menyalakan…': 'Starting…',
+    'Menghentikan…': 'Stopping…',
+    'Menerapkan…': 'Applying…',
+    'Menyimpan…': 'Saving…',
+    'Panel': 'Panel',
+    'Mode otomatis': 'Auto mode',
+    'Keluar aplikasi': 'Quit app',
+    'English': 'English',
+    'Bahasa Indonesia': 'Bahasa Indonesia',
+};
+
+function t(lang, text, vars = null) {
+    let out = lang === 'en' && EN[text] ? EN[text] : text;
+    if (vars) {
+        for (const [key, value] of Object.entries(vars))
+            out = out.replaceAll(`{${key}}`, String(value));
+    }
+    return out;
+}
+
+function prefsPath() {
+    return GLib.build_filenamev([
+        GLib.get_home_dir(), '.config', 'hp-kamera', 'prefs.json']);
+}
+
+function readPrefs() {
+    const data = {theme: 'dark', lang: 'id'};
+    try {
+        const [ok, contents] = GLib.file_get_contents(prefsPath());
+        if (!ok)
+            return data;
+        const raw = JSON.parse(new TextDecoder('utf-8').decode(contents));
+        if (raw && (raw.theme === 'dark' || raw.theme === 'light'))
+            data.theme = raw.theme;
+        if (raw && (raw.lang === 'id' || raw.lang === 'en'))
+            data.lang = raw.lang;
+    } catch (error) {
+        // Berkas preferensi belum ada atau sedang ditulis; pakai bawaan.
+    }
+    return data;
+}
+
+function writePrefs(prefs) {
+    const path = prefsPath();
+    try {
+        GLib.mkdir_with_parents(GLib.path_get_dirname(path), 0o755);
+        GLib.file_set_contents(path, JSON.stringify(prefs));
+    } catch (error) {
+        logError(error, 'HP Kamera: gagal menyimpan preferensi');
+    }
+}
+
 function findProgram(name) {
     const home = GLib.get_home_dir();
     const candidates = [
@@ -50,10 +128,6 @@ function setTone(actor, tone) {
     actor.add_style_class_name(`tone-${tone}`);
 }
 
-function cameraLabel(value) {
-    return value === 'belakang' ? 'Belakang' : 'Depan';
-}
-
 class HPKameraIsland {
     constructor(onPoll = null) {
         this._cli = findProgram('hp-kamera');
@@ -61,13 +135,20 @@ class HPKameraIsland {
         this._onPoll = onPoll;
 
         this._status = null;
+        this._prefs = readPrefs();
         this._tone = '';
         this._busy = false;
+        this._busyLabelId = '';
         this._updating = false;
         this._destroyed = false;
         this._pulseT = 0;
         this._pollId = 0;
         this._pulseId = 0;
+        this._generation = 0;
+        this._desiredCamera = null;
+        this._desiredSize = null;
+        this._queued = null;
+        this._activeOverride = null;
 
         this.button = new PanelMenu.Button(0.5, 'HP Kamera', true);
         this.button.add_style_class_name('hp-kamera-panel');
@@ -75,6 +156,7 @@ class HPKameraIsland {
         this._buildPill();
         this._buildMenu();
         this.button.setMenu(this.menu);
+        this._applyTheme();
 
         this._pollId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, POLL_MS, () => {
             this._poll();
@@ -98,11 +180,67 @@ class HPKameraIsland {
         this.button.destroy();
     }
 
+    // ---------- preferensi (tema & bahasa) ----------
+
+    _applyTheme() {
+        const light = this._prefs.theme === 'light';
+        for (const [actor, cls] of [
+            [this.button, 'light'],
+            [this.menu.box, 'light'],
+        ]) {
+            if (light)
+                actor.add_style_class_name(cls);
+            else
+                actor.remove_style_class_name(cls);
+        }
+        if (this._headerThemeIcon) {
+            this._headerThemeIcon.icon_name = light
+                ? 'weather-clear-night-symbolic'
+                : 'weather-clear-symbolic';
+        }
+    }
+
+    _syncPrefs() {
+        const next = readPrefs();
+        const langChanged = next.lang !== this._prefs.lang;
+        const themeChanged = next.theme !== this._prefs.theme;
+        if (!langChanged && !themeChanged)
+            return;
+        this._prefs = next;
+        if (themeChanged)
+            this._applyTheme();
+        if (langChanged)
+            this._retranslate();
+    }
+
+    _retranslate() {
+        const lang = this._prefs.lang;
+        this._panelLabel.set_text(t(lang, 'Panel'));
+        this._sectionCam.set_text(t(lang, 'KAMERA'));
+        this._sectionRes.set_text(t(lang, 'RESOLUSI'));
+        for (const camera of CAMERAS)
+            this._cameraLabels[camera.value].set_text(t(lang, camera.label));
+        this._autoItem.label?.set_text?.(t(lang, 'Mode otomatis'));
+        this._langLabel.set_text(t(lang, lang === 'en' ? 'Bahasa Indonesia' : 'English'));
+        this._quitLabel.set_text(t(lang, 'Keluar aplikasi'));
+        this._applyTheme();
+        if (this._busy) {
+            this._actionLabel.set_text(t(lang, this._busyLabelId));
+        } else if (this._status) {
+            this._renderStatus(this._status);
+        } else {
+            this._actionLabel.set_text(t(lang, 'Mulai kamera'));
+            this._label.set_text(t(lang, 'Kamera'));
+        }
+    }
+
     // ---------- pill di top bar ----------
 
     _buildPill() {
+        const lang = this._prefs.lang;
         this._pill = new St.BoxLayout({
             style_class: 'hp-kamera-pill',
+            x_align: Clutter.ActorAlign.CENTER,
             y_align: Clutter.ActorAlign.CENTER,
         });
         this._icon = new St.Icon({
@@ -112,7 +250,7 @@ class HPKameraIsland {
             y_align: Clutter.ActorAlign.CENTER,
         });
         this._label = new St.Label({
-            text: 'Kamera',
+            text: t(lang, 'Kamera'),
             style_class: 'hp-kamera-pill-label',
             y_align: Clutter.ActorAlign.CENTER,
         });
@@ -159,6 +297,7 @@ class HPKameraIsland {
         this._buildCameraRow();
         this._buildSizeGrid();
         this._buildAutoRow();
+        this._buildFooter();
     }
 
     _plainItem(styleClass) {
@@ -190,7 +329,7 @@ class HPKameraIsland {
             y_align: Clutter.ActorAlign.CENTER,
         });
         this._headerTitle = new St.Label({
-            text: 'Menunggu HP',
+            text: t(this._prefs.lang, 'Menunggu HP'),
             style_class: 'hp-kamera-title',
             y_align: Clutter.ActorAlign.CENTER,
         });
@@ -203,13 +342,27 @@ class HPKameraIsland {
             style_class: 'hp-kamera-badge',
             y_align: Clutter.ActorAlign.CENTER,
         });
+        this._headerThemeButton = new St.Button({
+            style_class: 'hp-kamera-header-tool',
+            can_focus: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._headerThemeIcon = new St.Icon({
+            icon_name: 'weather-clear-symbolic',
+            style_class: 'hp-kamera-header-tool-icon',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._headerThemeButton.set_child(this._headerThemeIcon);
+        this._headerThemeButton.connect('clicked', () => this._toggleTheme());
+
         top.add_child(this._headerDot);
         top.add_child(this._headerTitle);
         top.add_child(this._headerSpacer);
+        top.add_child(this._headerThemeButton);
         top.add_child(this._headerBadge);
 
         this._headerSub = new St.Label({
-            text: 'Sambungkan HP lewat USB atau Wi-Fi',
+            text: t(this._prefs.lang, 'Sambungkan HP lewat USB atau Wi-Fi'),
             style_class: 'hp-kamera-subtitle',
         });
         box.add_child(top);
@@ -241,7 +394,7 @@ class HPKameraIsland {
             y_align: Clutter.ActorAlign.CENTER,
         });
         this._actionLabel = new St.Label({
-            text: 'Mulai kamera',
+            text: t(this._prefs.lang, 'Mulai kamera'),
             style_class: 'hp-kamera-button-label',
             y_align: Clutter.ActorAlign.CENTER,
         });
@@ -264,11 +417,12 @@ class HPKameraIsland {
             style_class: 'hp-kamera-button-icon',
             y_align: Clutter.ActorAlign.CENTER,
         }));
-        panelInner.add_child(new St.Label({
-            text: 'Panel',
+        this._panelLabel = new St.Label({
+            text: t(this._prefs.lang, 'Panel'),
             style_class: 'hp-kamera-button-label',
             y_align: Clutter.ActorAlign.CENTER,
-        }));
+        });
+        panelInner.add_child(this._panelLabel);
         this._panelButton.set_child(panelInner);
         this._panelButton.connect('clicked', () => this._openPanel());
 
@@ -280,16 +434,19 @@ class HPKameraIsland {
 
     _sectionLabel(text) {
         const item = this._plainItem('hp-kamera-section-item');
-        item.add_child(new St.Label({
-            text,
+        const label = new St.Label({
+            text: t(this._prefs.lang, text),
             style_class: 'hp-kamera-section',
             x_expand: true,
-        }));
-        return item;
+        });
+        item.add_child(label);
+        return [item, label];
     }
 
     _buildCameraRow() {
-        this.menu.addMenuItem(this._sectionLabel('KAMERA'));
+        const [section, sectionLabel] = this._sectionLabel('KAMERA');
+        this._sectionCam = sectionLabel;
+        this.menu.addMenuItem(section);
 
         const item = this._plainItem('hp-kamera-control-item');
         const row = new St.BoxLayout({
@@ -297,27 +454,32 @@ class HPKameraIsland {
             x_expand: true,
         });
         this._cameraButtons = {};
+        this._cameraLabels = {};
         for (const camera of CAMERAS) {
             const button = new St.Button({
                 style_class: 'hp-kamera-segment',
                 x_expand: true,
                 can_focus: true,
             });
-            button.set_child(new St.Label({
-                text: camera.label,
+            const label = new St.Label({
+                text: t(this._prefs.lang, camera.label),
                 style_class: 'hp-kamera-segment-label',
                 x_align: Clutter.ActorAlign.CENTER,
-            }));
+            });
+            button.set_child(label);
             button.connect('clicked', () => this._selectCamera(camera.value));
             row.add_child(button);
             this._cameraButtons[camera.value] = button;
+            this._cameraLabels[camera.value] = label;
         }
         item.add_child(row);
         this.menu.addMenuItem(item);
     }
 
     _buildSizeGrid() {
-        this.menu.addMenuItem(this._sectionLabel('RESOLUSI'));
+        const [section, sectionLabel] = this._sectionLabel('RESOLUSI');
+        this._sectionRes = sectionLabel;
+        this.menu.addMenuItem(section);
 
         const item = this._plainItem('hp-kamera-control-item');
         const grid = new St.BoxLayout({
@@ -363,23 +525,67 @@ class HPKameraIsland {
 
     _buildAutoRow() {
         this._autoItem = new PopupMenu.PopupSwitchMenuItem(
-            'Mode otomatis', false, {style_class: 'hp-kamera-switch'});
+            t(this._prefs.lang, 'Mode otomatis'), false,
+            {style_class: 'hp-kamera-switch'});
         this._autoItem.connect('toggled', (_item, state) => {
             if (this._updating || this._busy)
                 return;
+            this._generation += 1;
             this._run([this._cli, 'auto', state ? 'on' : 'off'], () => this._poll());
         });
         this.menu.addMenuItem(this._autoItem);
+    }
+
+    _buildFooter() {
+        const item = this._plainItem('hp-kamera-footer-item');
+        const row = new St.BoxLayout({
+            style_class: 'hp-kamera-footer-row',
+            x_expand: true,
+        });
+
+        const langButton = new St.Button({
+            style_class: 'hp-kamera-footer-button',
+            x_expand: true,
+            can_focus: true,
+        });
+        this._langLabel = new St.Label({
+            text: t(this._prefs.lang,
+                this._prefs.lang === 'en' ? 'Bahasa Indonesia' : 'English'),
+            style_class: 'hp-kamera-footer-label',
+            x_align: Clutter.ActorAlign.CENTER,
+        });
+        langButton.set_child(this._langLabel);
+        langButton.connect('clicked', () => this._toggleLanguage());
+
+        const quitButton = new St.Button({
+            style_class: 'hp-kamera-footer-button hp-kamera-danger',
+            x_expand: true,
+            can_focus: true,
+        });
+        this._quitLabel = new St.Label({
+            text: t(this._prefs.lang, 'Keluar aplikasi'),
+            style_class: 'hp-kamera-footer-label',
+            x_align: Clutter.ActorAlign.CENTER,
+        });
+        quitButton.set_child(this._quitLabel);
+        quitButton.connect('clicked', () => this._quitApp());
+
+        row.add_child(langButton);
+        row.add_child(quitButton);
+        item.add_child(row);
+        this.menu.addMenuItem(item);
     }
 
     // ---------- status ----------
 
     _poll() {
         this._onPoll?.();
+        this._syncPrefs();
         if (this._destroyed || !this._cli)
             return;
+        const generation = this._generation;
         this._run([this._cli, 'status', '--json'], (ok, out) => {
-            if (!ok || !out)
+            if (!ok || !out || generation !== this._generation)
                 return;
             try {
                 this._apply(JSON.parse(out));
@@ -392,7 +598,13 @@ class HPKameraIsland {
     _apply(status) {
         if (this._destroyed || this._busy || !status)
             return;
+        this._status = status;
+        this._activeOverride = null;
+        this._renderStatus(status);
+    }
 
+    _renderStatus(status) {
+        const lang = this._prefs.lang;
         const adb = status.adb || {};
         const stream = status.stream || {};
         const auto = status.auto || {};
@@ -409,6 +621,11 @@ class HPKameraIsland {
         const size = stream.size || stream.active_size || '1280x720';
         const activeSize = stream.active_size || size;
 
+        if (!this._busy) {
+            this._desiredCamera = camera;
+            this._desiredSize = size;
+        }
+
         let title;
         let subtitle;
         let tone;
@@ -421,7 +638,7 @@ class HPKameraIsland {
             badge = 'KUNCI';
         } else if (active) {
             title = 'Kamera aktif';
-            subtitle = `${model} · ${cameraLabel(activeCamera)} · ${activeSize}`;
+            subtitle = `${model} · ${t(lang, activeCamera === 'belakang' ? 'Belakang' : 'Depan')} · ${activeSize}`;
             tone = 'live';
             badge = 'LIVE';
         } else if (unauthorized) {
@@ -431,7 +648,8 @@ class HPKameraIsland {
             badge = 'IZIN';
         } else if (connected) {
             title = 'HP terhubung';
-            subtitle = `${model}${mode ? ` · ${mode}` : ''} · siap dipakai`;
+            const ready = t(lang, 'siap dipakai');
+            subtitle = `${model}${mode ? ` · ${mode}` : ''} · ${ready}`;
             tone = 'idle';
             badge = 'SIAP';
         } else if (auto.paused) {
@@ -446,10 +664,9 @@ class HPKameraIsland {
             badge = 'OFF';
         }
 
-        this._status = status;
-        this._headerTitle.set_text(title);
-        this._headerSub.set_text(subtitle);
-        this._headerBadge.set_text(badge);
+        this._headerTitle.set_text(t(lang, title));
+        this._headerSub.set_text(t(lang, subtitle));
+        this._headerBadge.set_text(t(lang, badge));
 
         setTone(this._headerDot, tone);
         setTone(this._headerBadge, tone);
@@ -463,21 +680,31 @@ class HPKameraIsland {
         }
 
         this._label.set_text(
-            active && locked ? 'Periksa'
+            active && locked ? t(lang, 'Periksa')
                 : active ? 'LIVE'
-                    : unauthorized ? 'Periksa'
-                        : connected ? 'Siap' : 'Kamera');
+                    : unauthorized ? t(lang, 'Periksa')
+                        : connected ? t(lang, 'Siap') : t(lang, 'Kamera'));
 
-        if (active) {
-            this._actionIcon.icon_name = 'media-playback-stop-symbolic';
-            this._actionLabel.set_text('Hentikan kamera');
-            this._actionButton.add_style_class_name('is-stop');
-        } else {
-            this._actionIcon.icon_name = 'media-playback-start-symbolic';
-            this._actionLabel.set_text('Mulai kamera');
-            this._actionButton.remove_style_class_name('is-stop');
+        if (!this._busy) {
+            if (active) {
+                this._actionIcon.icon_name = 'media-playback-stop-symbolic';
+                this._actionLabel.set_text(t(lang, 'Hentikan kamera'));
+                this._actionButton.add_style_class_name('is-stop');
+            } else {
+                this._actionIcon.icon_name = 'media-playback-start-symbolic';
+                this._actionLabel.set_text(t(lang, 'Mulai kamera'));
+                this._actionButton.remove_style_class_name('is-stop');
+            }
         }
 
+        this._renderSelection(this._currentCamera(), this._currentSize());
+
+        this._updating = true;
+        this._autoItem.setToggleState(!!auto.enabled);
+        this._updating = false;
+    }
+
+    _renderSelection(camera, size) {
         for (const [value, button] of Object.entries(this._cameraButtons)) {
             if (value === camera)
                 button.add_style_class_name('checked');
@@ -490,10 +717,6 @@ class HPKameraIsland {
             else
                 button.remove_style_class_name('checked');
         }
-
-        this._updating = true;
-        this._autoItem.setToggleState(!!auto.enabled);
-        this._updating = false;
     }
 
     _bounce() {
@@ -518,62 +741,87 @@ class HPKameraIsland {
     // ---------- aksi ----------
 
     _currentCamera() {
-        return (this._status && this._status.stream &&
-            this._status.stream.camera) || 'depan';
+        return this._desiredCamera ||
+            (this._status && this._status.stream &&
+                this._status.stream.camera) || 'depan';
     }
 
     _currentSize() {
-        return (this._status && this._status.stream &&
-            this._status.stream.size) || '1280x720';
+        return this._desiredSize ||
+            (this._status && this._status.stream &&
+                this._status.stream.size) || '1280x720';
     }
 
     _toggleStream() {
         if (this._busy || !this._cli)
             return;
+        const lang = this._prefs.lang;
         const active = !!(this._status && this._status.stream &&
             this._status.stream.active);
+        this._generation += 1;
         if (active) {
+            this._activeOverride = false;
             this._startBusy('Menghentikan…');
             this._run([this._cli, 'stop'], () => this._finishBusy());
         } else {
+            this._activeOverride = true;
             this._startBusy('Menyalakan…');
             this._run(
                 [this._cli, 'start', this._currentCamera(), this._currentSize()],
                 () => this._finishBusy());
         }
+        this._actionLabel.set_text(t(lang, this._busyLabelId));
     }
 
     _selectCamera(camera) {
-        if (this._busy || camera === this._currentCamera())
+        if (camera === this._currentCamera())
             return;
         this._applyCameraSize(camera, this._currentSize());
     }
 
     _selectSize(size) {
-        if (this._busy || size === this._currentSize())
+        if (size === this._currentSize())
             return;
         this._applyCameraSize(this._currentCamera(), size);
     }
 
     _applyCameraSize(camera, size) {
-        if (this._busy || !this._cli)
+        if (!this._cli)
             return;
-        const active = !!(this._status && this._status.stream &&
-            this._status.stream.active);
-        this._startBusy(active ? 'Menerapkan…' : 'Menyimpan…');
-        this._run([this._cli, 'preset', camera, size], ok => {
-            if (!ok || !active) {
-                this._finishBusy();
-                return;
-            }
-            this._run([this._cli, 'start', camera, size],
-                () => this._finishBusy());
-        });
+        // Simpan pilihan segera agar klik resolusi berikutnya tidak memakai
+        // status lama (mis. kamera belakang yang belum ter-poll lalu balik depan).
+        this._desiredCamera = camera;
+        this._desiredSize = size;
+        this._renderSelection(camera, size);
+        if (this._busy) {
+            this._queued = {camera, size};
+            return;
+        }
+        this._generation += 1;
+        this._runSelection(camera, size);
     }
 
-    _startBusy(label) {
+    _runSelection(camera, size) {
+        const active = this._activeOverride !== null
+            ? this._activeOverride
+            : !!(this._status && this._status.stream &&
+                this._status.stream.active);
+        if (active) {
+            // cmd_start sudah menulis last_args; preset terpisah hanya menambah
+            // proses dan memperlambat ganti kamera/resolusi.
+            this._startBusy('Menerapkan…');
+            this._run([this._cli, 'start', camera, size], () => this._finishBusy());
+        } else {
+            this._startBusy('Menyimpan…');
+            this._run([this._cli, 'preset', camera, size], () => this._finishBusy());
+        }
+    }
+
+    _startBusy(labelId) {
+        const lang = this._prefs.lang;
         this._busy = true;
-        this._actionLabel.set_text(label);
+        this._busyLabelId = labelId;
+        this._actionLabel.set_text(t(lang, labelId));
         this._actionIcon.icon_name = 'process-working-symbolic';
         this._actionButton.reactive = false;
         this._actionButton.can_focus = false;
@@ -582,10 +830,50 @@ class HPKameraIsland {
 
     _finishBusy() {
         this._busy = false;
+        this._busyLabelId = '';
         this._actionButton.reactive = true;
         this._actionButton.can_focus = true;
         this._actionButton.remove_style_class_name('busy');
+        if (this._queued) {
+            const next = this._queued;
+            this._queued = null;
+            this._desiredCamera = next.camera;
+            this._desiredSize = next.size;
+            this._renderSelection(next.camera, next.size);
+            this._generation += 1;
+            this._runSelection(next.camera, next.size);
+            return;
+        }
+        this._activeOverride = null;
+        // Jangan biarkan status lama menimpa pilihan kamera/resolusi yang baru
+        // diterapkan; poll segera setelah ini akan mengonfirmasi status nyata.
+        const desiredCamera = this._desiredCamera;
+        const desiredSize = this._desiredSize;
+        if (this._status)
+            this._renderStatus(this._status);
+        this._desiredCamera = desiredCamera;
+        this._desiredSize = desiredSize;
+        this._renderSelection(this._currentCamera(), this._currentSize());
         this._poll();
+    }
+
+    _toggleTheme() {
+        const next = this._prefs.theme === 'light' ? 'dark' : 'light';
+        writePrefs({theme: next, lang: this._prefs.lang});
+        this._syncPrefs();
+    }
+
+    _toggleLanguage() {
+        const next = this._prefs.lang === 'en' ? 'id' : 'en';
+        writePrefs({theme: this._prefs.theme, lang: next});
+        this._syncPrefs();
+    }
+
+    _quitApp() {
+        this.menu.close();
+        if (!this._app)
+            return;
+        this._run([this._app, '--quit'], () => {});
     }
 
     _openPanel() {

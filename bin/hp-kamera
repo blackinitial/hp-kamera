@@ -9,7 +9,7 @@
 #  - Mode otomatis (hp-kamera auto on): daemon systemd --user yang langsung menyalakan
 #    kamera begitu HP terdeteksi, sehingga "HP Kamera" selalu siap dipakai.
 set -u
-VERSION="1.2.0"
+VERSION="1.3.0"
 
 DEV="${HP_KAMERA_DEV:-/dev/video10}"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/hp-kamera"
@@ -274,11 +274,9 @@ phone_locked() {
 }
 
 phone_wake_prep() {
-  A shell svc power stayon true >/dev/null 2>&1 || true
-  if A shell dumpsys power 2>/dev/null | grep -q 'mWakefulness=Asleep'; then
-    A shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
-  fi
-  A shell wm dismiss-keyguard >/dev/null 2>&1 || true
+  # Satu roundtrip ADB saja (Wi-Fi ~0,1 dtk per perintah). Memakai
+  # `settings put` langsung, bukan `svc power stayon` yang bisa tertahan ~5 dtk.
+  A shell 'v=$(settings get global stay_on_while_plugged_in 2>/dev/null); [ "$v" = 7 ] || settings put global stay_on_while_plugged_in 7; dumpsys power 2>/dev/null | grep -q "mWakefulness=Asleep" && input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard' >/dev/null 2>&1 || true
 }
 
 # Layar HP jangan sampai mati/terkunci saat stream jalan (penting untuk mode Wi-Fi,
@@ -290,8 +288,8 @@ stay_awake_on() {
     if [[ "$cur" =~ ^[0-9]+$ ]] && [ "$cur" -lt 2147483647 ]; then
       echo "$cur" >"$ORIG_TIMEOUT_FILE"
     fi
+    A shell settings put system screen_off_timeout 2147483647 >/dev/null 2>&1 || true
   fi
-  A shell settings put system screen_off_timeout 2147483647 >/dev/null 2>&1 || true
 }
 
 stay_awake_off() {
@@ -303,7 +301,7 @@ stay_awake_off() {
     fi
     rm -f "$ORIG_TIMEOUT_FILE"
   fi
-  A shell svc power stayon usb >/dev/null 2>&1 || true
+  A shell settings put global stay_on_while_plugged_in 2 >/dev/null 2>&1 || true
 }
 
 stream_pids() {
@@ -320,18 +318,24 @@ camera_busy_packages() {
 
 # Bebaskan kamera HP: ke layar utama lalu tutup aplikasi Kamera yang memakai kamera.
 free_phone_camera() {
-  local pkg
-  A shell input keyevent KEYCODE_HOME >/dev/null 2>&1 || true
-  sleep 0.5
-  for pkg in $(camera_busy_packages); do
-    # Hanya paksa-tutup aplikasi kamera; jangan sentuh proses sistem (mis. face unlock).
-    case "$pkg" in
-      *camera*|*Camera*) A shell am force-stop "$pkg" >/dev/null 2>&1 || true ;;
-    esac
-  done
-  # Buang server scrcpy yatim dari sesi sebelumnya yang masih memegang kamera.
-  A shell 'ps -A -o PID,ARGS 2>/dev/null | grep "[c]om.genymobile.scrcpy.Server" | while read -r p _; do kill "$p" 2>/dev/null || true; done; true' >/dev/null 2>&1 || true
-  sleep 0.5
+  local owned="${1:-0}" pkg
+  # Saat kita baru saja memegang kamera (ganti kamera/resolusi), tidak perlu
+  # menekan Home atau memaksa-tutup aplikasi; cukup lepas server scrcpy lama.
+  if [ "$owned" != 1 ]; then
+    A shell input keyevent KEYCODE_HOME >/dev/null 2>&1 || true
+    sleep 0.2
+    for pkg in $(camera_busy_packages); do
+      # Hanya paksa-tutup aplikasi kamera; jangan sentuh proses sistem (mis. face unlock).
+      case "$pkg" in
+        *camera*|*Camera*) A shell am force-stop "$pkg" >/dev/null 2>&1 || true ;;
+      esac
+    done
+  fi
+  if [ "$owned" != 1 ]; then
+    # Buang server scrcpy yatim dari sesi sebelumnya yang masih memegang kamera.
+    A shell 'ps -A -o PID,ARGS 2>/dev/null | grep "[c]om.genymobile.scrcpy.Server" | while read -r p _; do kill "$p" 2>/dev/null || true; done; true' >/dev/null 2>&1 || true
+    sleep 0.2
+  fi
 }
 
 ensure_module() {
@@ -367,6 +371,12 @@ stop_stream() {
     kill "$pid" 2>/dev/null || true
   done
   rm -f "$PID_FILE"
+  # Tunggu proses benar-benar berhenti agar kamera HP langsung bisa dibuka lagi.
+  local i
+  for ((i = 0; i < 20; i++)); do
+    [ -z "$(stream_pids)" ] && break
+    sleep 0.05
+  done
 }
 
 # ---------- perintah ----------
@@ -392,8 +402,9 @@ cmd_start() {
   ensure_module
   printf '%s %s\n' "$cam_name" "$size" >"$ARGS_FILE"
 
+  local was_running=0
+  [ -n "$(stream_pids)" ] && was_running=1
   stop_stream
-  sleep 0.5
   phone_wake_prep
 
   # Kamera HP tidak mau mengeluarkan gambar saat layar terkunci -> tunggu dibuka.
@@ -406,7 +417,7 @@ cmd_start() {
     done
   fi
   if ! phone_locked; then
-    free_phone_camera
+    free_phone_camera "$was_running"
   fi
   stay_awake_on
 
@@ -425,9 +436,15 @@ cmd_start() {
   fi
 
   local tried_size pid ok i lasterr="" start_ok=0 used_size=""
+  # scrcpy mem-buffer stdout saat diarahkan ke berkas; tanpa stdbuf baris
+  # "v4l2 sink started" baru muncul setelah proses berhenti sehingga loop
+  # tunggu selalu timeout. --no-window menyembunyikan jendela device (M20xxx)
+  # sekaligus mematikan pemutaran video (implisit --no-playback).
+  local flush=()
+  command -v stdbuf >/dev/null 2>&1 && flush=(stdbuf -oL -eL)
   for tried_size in "${sizes[@]}"; do
     : >"$LOG_FILE"
-    setsid nohup "$SCRCPY" \
+    setsid nohup "${flush[@]}" "$SCRCPY" \
       -s "$SERIAL" \
       "${extra[@]}" \
       --video-source=camera \
@@ -435,7 +452,7 @@ cmd_start() {
       --camera-size="$tried_size" \
       --camera-fps="$FPS" \
       --v4l2-sink="$DEV" \
-      --no-playback --no-audio \
+      --no-window --no-audio \
       >"$LOG_FILE" 2>&1 &
     pid=$!
     echo "$pid" >"$PID_FILE"

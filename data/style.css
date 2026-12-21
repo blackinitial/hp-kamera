@@ -1,6 +1,18 @@
-/* HP Kamera — gaya jendela kontrol (GTK 3, tema gelap "deep slate") */
+/* HP Kamera — gaya jendela kontrol (GTK 3, tema gelap "deep slate" + varian terang) */
 
-window.hp-window {
+/* Sudut membulat penuh di keempat sisi jendela (CSD GTK 3). */
+decoration {
+  border-radius: 18px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.50);
+  margin: 10px;
+}
+
+/* Sudut membulat keliling diatur oleh node `decoration` di atas; memberi
+   border-radius pada node `window` justru memunculkan celah hitam di bawah
+   headerbar pada CSD GTK 3. */
+window.hp-window,
+window.hp-window.csd,
+window.hp-window.solid-csd {
   background-color: #0d0f14;
   color: #eef1f6;
 }
@@ -10,6 +22,7 @@ window.hp-window headerbar.hp-header {
   background-color: #0d0f14;
   background-image: none;
   border-bottom: 1px solid #1a1f2b;
+  border-radius: 18px 18px 0 0;
   box-shadow: none;
   min-height: 46px;
   color: #eef1f6;
@@ -42,6 +55,25 @@ window.hp-window headerbar button.titlebutton {
 window.hp-window headerbar button:hover {
   background-color: #1c2231;
   color: #ffffff;
+}
+
+window.hp-window headerbar button.header-tool {
+  padding: 4px 7px;
+  min-width: 26px;
+  min-height: 26px;
+}
+
+window.hp-window headerbar button.header-lang {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  color: #cbd5e6;
+  padding: 4px 8px;
+}
+
+window.hp-window headerbar button.header-quit:hover {
+  background-color: #3a1a20;
+  color: #fecaca;
 }
 
 .hp-content {
@@ -429,4 +461,221 @@ button.res-chip:checked .res-tag {
 .side-footer {
   font-size: 10px;
   color: #667186;
+}
+
+
+/* ======================================================================
+ * Mode terang — aktif bila <jendela> memakai kelas .light
+ * (preferensi tema di ~/.config/hp-kamera/prefs.json).
+ * Panggung pratinjau tetap gelap agar frame kamera kontras.
+ * ====================================================================== */
+
+decoration {
+  border-radius: 18px;
+}
+
+window.hp-window.light {
+  background-color: #f4f6fb;
+  color: #1c2434;
+}
+
+window.hp-window.light headerbar,
+window.hp-window.light headerbar.hp-header {
+  background-color: #f4f6fb;
+  border-bottom-color: #e2e7f0;
+  color: #1c2434;
+}
+
+window.hp-window.light .hp-app-title {
+  color: #111827;
+}
+
+window.hp-window.light .hp-app-subtitle {
+  color: #6b7a90;
+}
+
+window.hp-window.light headerbar button,
+window.hp-window.light headerbar button.titlebutton {
+  color: #4b5563;
+}
+
+window.hp-window.light headerbar button:hover {
+  background-color: #e7ecf5;
+  color: #0f172a;
+}
+
+window.hp-window.light headerbar button.header-lang {
+  color: #334155;
+}
+
+window.hp-window.light headerbar button.header-quit:hover {
+  background-color: #fee2e2;
+  color: #b91c1c;
+}
+
+window.hp-window.light .error-bar {
+  background-color: #fff1f2;
+  border-color: #fecdd3;
+  color: #b42336;
+}
+
+window.hp-window.light .error-bar image {
+  color: #dc2626;
+}
+
+window.hp-window.light .preview-stage {
+  border-color: #d8e0ec;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.16);
+}
+
+window.hp-window.light button.primary-button.start {
+  border-color: #4f93ff;
+  color: #ffffff;
+}
+
+window.hp-window.light button.primary-button.stop {
+  background-color: #fdecef;
+  background-image: none;
+  border-color: #f3b8c2;
+  color: #b42336;
+}
+
+window.hp-window.light button.primary-button.stop:hover {
+  background-color: #fbdfe4;
+  border-color: #ec9aa8;
+}
+
+window.hp-window.light button.primary-button.stop .spinner {
+  color: #b42336;
+}
+
+window.hp-window.light .stat-tile {
+  background-color: #ffffff;
+  border-color: #dde4ef;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+}
+
+window.hp-window.light .stat-title {
+  color: #6b7a90;
+}
+
+window.hp-window.light .stat-value {
+  color: #172033;
+}
+
+window.hp-window.light .stat-value.warn {
+  color: #b45309;
+}
+
+window.hp-window.light .stat-sub {
+  color: #6f7d92;
+}
+
+window.hp-window.light .side-panel {
+  background-color: #ffffff;
+  border-color: #dde4ef;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+}
+
+window.hp-window.light .section-label {
+  color: #6b7a90;
+}
+
+window.hp-window.light .segmented {
+  background-color: #eef2f8;
+  border-color: #dde4ef;
+}
+
+window.hp-window.light button.seg-btn {
+  color: #5a677c;
+}
+
+window.hp-window.light button.seg-btn:hover {
+  background-color: #e5ebf5;
+  color: #1f2937;
+}
+
+window.hp-window.light button.seg-btn:checked {
+  background-color: #2b5fd9;
+  background-image: linear-gradient(135deg, #3b82f6, #2a8fe8);
+  color: #ffffff;
+}
+
+window.hp-window.light button.res-chip {
+  background-color: #f7f9fc;
+  border-color: #dde4ef;
+}
+
+window.hp-window.light button.res-chip:hover {
+  background-color: #eef3fa;
+  border-color: #cbd5e1;
+}
+
+window.hp-window.light button.res-chip:checked {
+  background-color: #e8f1ff;
+  border-color: #3b82f6;
+}
+
+window.hp-window.light .res-name {
+  color: #2a3548;
+}
+
+window.hp-window.light .res-tag {
+  color: #76849a;
+}
+
+window.hp-window.light button.res-chip:checked .res-name {
+  color: #1d4ed8;
+}
+
+window.hp-window.light button.res-chip:checked .res-tag {
+  color: #2b6fe0;
+}
+
+window.hp-window.light .hp-divider {
+  background-color: #e2e7f0;
+}
+
+window.hp-window.light .row-title {
+  color: #1f2937;
+}
+
+window.hp-window.light .row-sub {
+  color: #6f7d92;
+}
+
+window.hp-window.light .side-panel switch {
+  background-color: #cdd5e2;
+  border-color: #b9c3d3;
+}
+
+window.hp-window.light .side-panel switch:checked {
+  background-color: #3b82f6;
+  border-color: #4f93ff;
+}
+
+window.hp-window.light .hint-card {
+  background-color: #f2f7ff;
+  border-color: #d6e4fb;
+}
+
+window.hp-window.light .hint-card:hover {
+  background-color: #e9f2ff;
+  border-color: #bfd5fa;
+}
+
+window.hp-window.light .hint-icon {
+  color: #2563eb;
+}
+
+window.hp-window.light .hint-title {
+  color: #1e3a5f;
+}
+
+window.hp-window.light .hint-body {
+  color: #566b85;
+}
+
+window.hp-window.light .side-footer {
+  color: #78859a;
 }

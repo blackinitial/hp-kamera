@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 import hp_kamera_ctl as ctl
+import hp_kamera_prefs as prefs
 
 
 def make_status(**overrides):
@@ -205,6 +206,89 @@ class PresentationTests(unittest.TestCase):
         self.assertEqual(view["active_camera"], "belakang")
         self.assertEqual(view["active_size"], "640x480")
         self.assertAlmostEqual(view["frame_ratio"], 4 / 3)
+
+
+class PrefsTests(unittest.TestCase):
+    def test_defaults_when_missing_or_corrupt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "prefs.json"
+            self.assertEqual(prefs.load_prefs(path), {"theme": "dark", "lang": "id"})
+            path.write_text("bukan json")
+            self.assertEqual(prefs.load_prefs(path), {"theme": "dark", "lang": "id"})
+            path.write_text(json.dumps({"theme": "neon", "lang": "fr"}))
+            self.assertEqual(prefs.load_prefs(path), {"theme": "dark", "lang": "id"})
+
+    def test_save_and_load(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sub" / "prefs.json"
+            saved = prefs.save_prefs(theme="light", lang="en", path=path)
+            self.assertEqual(saved, {"theme": "light", "lang": "en"})
+            self.assertEqual(prefs.load_prefs(path), {"theme": "light", "lang": "en"})
+            # Simpan satu field saja mempertahankan field lain.
+            prefs.save_prefs(theme="dark", path=path)
+            self.assertEqual(prefs.load_prefs(path), {"theme": "dark", "lang": "en"})
+            # Nilai tak dikenal diabaikan.
+            prefs.save_prefs(theme="ungu", lang="xx", path=path)
+            self.assertEqual(prefs.load_prefs(path), {"theme": "dark", "lang": "en"})
+
+    def test_prefs_path_under_home_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"HOME": tmp, "XDG_CONFIG_HOME": "/lain"}):
+                self.assertEqual(
+                    prefs.prefs_path(),
+                    Path(tmp) / ".config" / "hp-kamera" / "prefs.json",
+                )
+
+    def test_translate_id_passthrough_and_en(self):
+        self.assertEqual(prefs.translate("id", "Kamera aktif"), "Kamera aktif")
+        self.assertEqual(prefs.translate("id", "Halo {nama}", nama="A"), "Halo A")
+        self.assertEqual(prefs.translate("en", "Kamera aktif"), "Camera active")
+        self.assertEqual(
+            prefs.translate("en", "{model} via {mode} — kamera akan aktif otomatis.",
+                            model="HP", mode="USB"),
+            "HP via USB — camera starts automatically.",
+        )
+        # Teks tanpa terjemahan tetap utuh; placeholder hilang tidak error.
+        self.assertEqual(prefs.translate("en", "Teks baru"), "Teks baru")
+        self.assertEqual(prefs.translate("en", "{model} via {mode}"), "{model} via {mode}")
+
+
+class EnglishPresentationTests(unittest.TestCase):
+    def test_derive_state_english(self):
+        view = ctl.derive_state(
+            make_status(
+                adb={"connected": True, "mode": "wifi", "model": "POCO", "locked": False},
+                stream={"active": True, "camera": "belakang", "active_camera": "belakang"},
+            ),
+            lang="en",
+        )
+        self.assertEqual(view["title"], "Camera active")
+        self.assertIn("choose 'HP_Kamera'", view["subtitle"])
+        waiting = ctl.derive_state({}, lang="en")
+        self.assertEqual(waiting["title"], "Waiting for phone")
+        self.assertIn("Connect your phone", waiting["subtitle"])
+        locked = ctl.derive_state(make_status(adb={"connected": True, "locked": True}), lang="en")
+        self.assertEqual(locked["title"], "Phone screen locked")
+
+    def test_helper_labels_english(self):
+        self.assertEqual(ctl.camera_label("depan", lang="en"), "Front (selfie)")
+        self.assertEqual(ctl.camera_label("belakang", short=True, lang="en"), "Back")
+        self.assertEqual(ctl.format_summary("-", lang="en"), "unknown")
+        self.assertEqual(ctl.auto_status_text(make_status(auto={"enabled": False}), lang="en"), "Off")
+        self.assertEqual(
+            ctl.auto_status_text(make_status(auto={"paused": True}), lang="en"),
+            "On — paused (camera stopped)",
+        )
+        self.assertEqual(ctl.device_summary(make_status(), lang="en"), "Not detected")
+        self.assertEqual(
+            ctl.device_summary(make_status(adb={"unauthorized": True}), lang="en"),
+            "Connected, waiting for debugging permission",
+        )
+
+    def test_translation_dictionary_values_are_nonempty(self):
+        for key, value in prefs.EN.items():
+            self.assertTrue(key.strip(), key)
+            self.assertTrue(value.strip(), key)
 
 
 class FakeController(ctl.BackendController):
