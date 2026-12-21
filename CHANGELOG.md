@@ -2,6 +2,13 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [1.3.1] — 2026-12-21
+
+### Diperbaiki
+
+- **Keluar aplikasi kini menutup panel top bar juga** — sebelumnya proses aplikasi berhenti, tetapi pil island tetap tertinggal di top bar. Aplikasi kini menulis penanda `~/.cache/hp-kamera/island-hidden` saat `quit_app()` (tombol daya header, menu tray, maupun `hp-kamera-app --quit`), dan ekstensi island menyembunyikan pil saat penanda itu ada. Tombol footer island **Keluar aplikasi** langsung menyembunyikan pil lalu memanggil `hp-kamera-app --quit`; membuka aplikasi lagi (launcher, tray, atau `hp-kamera-app`) menghapus penanda sehingga pil muncul kembali.
+- Versi backend `hp-kamera` dan aplikasi menjadi **1.3.1**; ditambah unit test penanda tersembunyi (`IslandHiddenMarkerTests`).
+
 ## [1.3.0] — 2026-12-21
 
 ### Ditambahkan

@@ -19,7 +19,7 @@ import hp_kamera_prefs as prefs
 APP_ID = "id.hpkamera.Control"
 GNOME_EXTENSION_UUID = "hp-kamera@local"
 APP_NAME = "HP Kamera"
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.3.1"
 AUTOSTART_FILENAME = "hp-kamera-app.desktop"
 
 # (nilai backend, label di UI)

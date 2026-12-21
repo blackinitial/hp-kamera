@@ -47,7 +47,7 @@ Semua aksi di menu memakai CLI `hp-kamera`; status diperbarui otomatis tiap ±2,
 
 - Tombol **tema** (ikon matahari di mode gelap, bulan di mode terang) ada di header popup menu; pil top bar dan popup ikut berubah antara kaca gelap dan kaca terang.
 - Tombol **bahasa** ada di footer menu (`English` saat bahasa Indonesia, `Bahasa Indonesia` saat bahasa Inggris). Seluruh label menu, pil (`Siap`/`Ready`, `Periksa`/`Check`, `Kamera`), badge, dan tooltip ikut berganti bahasa.
-- Tombol **Keluar aplikasi** / **Quit app** di footer menghentikan aplikasi HP Kamera sepenuhnya (setara `hp-kamera-app --quit`). Menutup menu saja tidak menghentikan aplikasi.
+- Tombol **Keluar aplikasi** / **Quit app** di footer menyembunyikan pil island dan menghentikan aplikasi HP Kamera sepenuhnya (setara `hp-kamera-app --quit`); membuka aplikasi lagi memunculkan kembali pil. Menutup menu saja tidak menghentikan aplikasi.
 - Tema dan bahasa disimpan di `~/.config/hp-kamera/prefs.json` (`{"theme":"dark|light","lang":"id|en"}`) sehingga pilihan dari jendela kontrol langsung terbaca island dan sebaliknya.
 
 ### Cadangan AppIndicator
@@ -64,7 +64,7 @@ Buka lewat tombol **Panel** di popup island (atau **Panel Kontrol…** pada menu
 
 Di headerbar terdapat tombol-tombol berikut (dari kiri ke kanan):
 
-- **Keluar aplikasi** (ikon daya) — menutup aplikasi dan menghentikan panel; tooltip `Keluar dari aplikasi` / `Quit app`.
+- **Keluar aplikasi** (ikon daya) — menutup aplikasi dan menghentikan serta menyembunyikan panel top bar; tooltip `Keluar dari aplikasi` / `Quit app`.
 - **Bahasa** (`ID`/`EN`) — berganti Indonesia ↔ English; label, menu tray, tooltip, placeholder, dan tombol ikut berubah.
 - **Tema** (matahari di mode gelap, bulan di mode terang) — berganti gelap ↔ terang; tooltip `Mode terang`/`Mode gelap` atau `Light mode`/`Dark mode`.
 - **Tutup** (×) — menyembunyikan jendela ke panel; aplikasi dan stream tetap berjalan.
@@ -93,7 +93,7 @@ Perubahan tema/bahasa langsung ditulis ke `~/.config/hp-kamera/prefs.json`; bila
 
 ### Perilaku jendela
 
-- Hanya ada satu tombol **tutup** (×) di headerbar. Menutup jendela (tombol × atau Alt+F4) menyembunyikannya ke panel; aplikasi dan stream tetap hidup di top bar. Untuk mematikan aplikasi sepenuhnya, pakai tombol **daya** di header, menu tray/top bar **Keluar aplikasi**, atau `hp-kamera-app --quit`.
+- Hanya ada satu tombol **tutup** (×) di headerbar. Menutup jendela (tombol × atau Alt+F4) menyembunyikannya ke panel; aplikasi dan stream tetap hidup di top bar. Untuk mematikan aplikasi sepenuhnya, pakai tombol **daya** di header, menu tray/top bar **Keluar aplikasi**, atau `hp-kamera-app --quit`; pil island ikut hilang dan muncul lagi saat aplikasi dibuka kembali.
 - Pratinjau hanya berjalan saat jendela terlihat; menyembunyikan jendela menghentikan pembacaan `/dev/video10` sampai jendela dibuka lagi.
 - Status diperbarui otomatis setiap 2 detik. Baris error backend muncul dengan animasi slide tanpa menggeser kontrol secara tiba-tiba; selama aksi berjalan semua kontrol dinonaktifkan sementara.
 
@@ -131,7 +131,7 @@ Contoh:
 hp-kamera preset belakang 1920x1080
 hp-kamera start
 hp-kamera status --json | python3 -m json.tool
-hp-kamera-app --version        # HP Kamera 1.3.0
+hp-kamera-app --version        # HP Kamera 1.3.1
 hp-kamera-app --quit           # hentikan aplikasi panel yang sedang berjalan
 ```
 

@@ -90,6 +90,19 @@ def _island_marker_dir() -> Path:
     return Path(GLib.get_user_cache_dir()) / "hp-kamera"
 
 
+def _set_island_hidden(hidden: bool) -> None:
+    """Beri tahu ekstensi island agar ikut keluar (sembunyi) saat aplikasi keluar."""
+    path = _island_marker_dir() / "island-hidden"
+    try:
+        if hidden:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("hidden\n", encoding="utf-8")
+        else:
+            path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 def _shell_extension_enabled() -> bool:
     """Benar bila ekstensi island GNOME aktif di Shell yang berjalan.
 
@@ -189,6 +202,7 @@ class HPKameraApplication(Gtk.Application):
         if options.contains("quit"):
             self.quit_app()
             return 0
+        _set_island_hidden(False)
         tray_only = options.contains("tray")
         if self.window is not None and not tray_only:
             self.show_window()
@@ -900,6 +914,7 @@ class HPKameraApplication(Gtk.Application):
         return True
 
     def quit_app(self) -> None:
+        _set_island_hidden(True)
         if self.feed is not None:
             self.feed.stop()
         self.release()

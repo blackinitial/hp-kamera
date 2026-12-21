@@ -80,6 +80,15 @@ function prefsPath() {
         GLib.get_home_dir(), '.config', 'hp-kamera', 'prefs.json']);
 }
 
+function hiddenPath() {
+    return GLib.build_filenamev([
+        GLib.get_user_cache_dir(), 'hp-kamera', 'island-hidden']);
+}
+
+function isHidden() {
+    return GLib.file_test(hiddenPath(), GLib.FileTest.EXISTS);
+}
+
 function readPrefs() {
     const data = {theme: 'dark', lang: 'id'};
     try {
@@ -149,9 +158,11 @@ class HPKameraIsland {
         this._desiredSize = null;
         this._queued = null;
         this._activeOverride = null;
+        this._hidden = isHidden();
 
         this.button = new PanelMenu.Button(0.5, 'HP Kamera', true);
         this.button.add_style_class_name('hp-kamera-panel');
+        this.button.visible = !this._hidden;
 
         this._buildPill();
         this._buildMenu();
@@ -579,6 +590,7 @@ class HPKameraIsland {
     // ---------- status ----------
 
     _poll() {
+        this._syncHidden();
         this._onPoll?.();
         this._syncPrefs();
         if (this._destroyed || !this._cli)
@@ -869,8 +881,26 @@ class HPKameraIsland {
         this._syncPrefs();
     }
 
+    _syncHidden() {
+        const hidden = isHidden();
+        if (hidden === this._hidden)
+            return;
+        this._hidden = hidden;
+        if (hidden)
+            this.menu.close();
+        this.button.visible = !hidden;
+    }
+
     _quitApp() {
         this.menu.close();
+        try {
+            GLib.mkdir_with_parents(GLib.path_get_dirname(hiddenPath()), 0o755);
+            GLib.file_set_contents(hiddenPath(), 'hidden\n');
+        } catch (error) {
+            logError(error, 'HP Kamera: gagal menulis penanda keluar');
+        }
+        this._hidden = true;
+        this.button.visible = false;
         if (!this._app)
             return;
         this._run([this._app, '--quit'], () => {});

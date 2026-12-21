@@ -9,7 +9,7 @@
 #  - Mode otomatis (hp-kamera auto on): daemon systemd --user yang langsung menyalakan
 #    kamera begitu HP terdeteksi, sehingga "HP Kamera" selalu siap dipakai.
 set -u
-VERSION="1.3.0"
+VERSION="1.3.1"
 
 DEV="${HP_KAMERA_DEV:-/dev/video10}"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/hp-kamera"

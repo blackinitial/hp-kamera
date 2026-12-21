@@ -54,14 +54,14 @@ Pengujian manual yang disarankan sebelum rilis:
 2. Pasang ke prefix sementara lalu validasi isi:
    ```bash
    PREFIX=/tmp/hp-prefix XDG_CONFIG_HOME=/tmp/hp-cfg XDG_DESKTOP_DIR=/tmp/hp-desk ./install.sh
-   /tmp/hp-prefix/bin/hp-kamera-app --version   # HP Kamera 1.3.0
+   /tmp/hp-prefix/bin/hp-kamera-app --version   # HP Kamera 1.3.1
    ```
 3. Jalankan aplikasi dari prefix terpasang dengan `HP_KAMERA_BIN` diarahkan ke salinan backend, lalu pastikan:
    - nama D-Bus `id.hpkamera.Control` muncul (`busctl --user list | grep hpkamera`);
    - `org.kde.StatusNotifierWatcher` mencatat item `hp_kamera` **hanya bila** ekstensi island tidak aktif (`gdbus call --session --dest org.kde.StatusNotifierWatcher --object-path /StatusNotifierWatcher --method org.freedesktop.DBus.Properties.Get org.kde.StatusNotifierWatcher RegisteredStatusNotifierItems`);
    - penanda `~/.cache/hp-kamera/island-active` ada (mtime segar) saat ekstensi aktif dan AppIndicator tersembunyi (status PASSIVE); menghapus penanda saat aplikasi berjalan memunculkan kembali AppIndicator cadangan (ACTIVE);
    - menu D-Bus memuat label yang diharapkan (`com.canonical.dbusmenu.GetLayout`).
-   - `hp-kamera-app --quit` benar-benar menghentikan proses aplikasi yang berjalan (dan `pgrep -af hp_kamera_app.py` kosong).
+   - `hp-kamera-app --quit` benar-benar menghentikan proses aplikasi yang berjalan (dan `pgrep -af hp_kamera_app.py` kosong), menulis penanda `~/.cache/hp-kamera/island-hidden`, dan pil island tersembunyi; membuka aplikasi lagi menghapus penanda dan pil muncul kembali.
    - ubah `~/.config/hp-kamera/prefs.json` (mis. `{"theme":"light","lang":"en"}`) saat aplikasi berjalan → jendela dan menu tray berganti dalam ≤ 2 dtk tanpa restart; tombol tema/bahasa/keluar di header bekerja.
 4. Uji ekstensi island tanpa logout dari sesi Wayland — jalankan GNOME Shell bersarang di sesi D-Bus terpisah:
    ```bash
@@ -104,4 +104,4 @@ Pengujian manual yang disarankan sebelum rilis:
 1. Perbarui `VERSION` di `bin/hp-kamera`, `APP_VERSION` di `src/hp_kamera_ctl.py`, (bila perlu) `version` di `extension/metadata.json`, dan `CHANGELOG.md`.
 2. Jalankan `make check`.
 3. Uji pemasangan di prefix sementara dan uji manual dengan HP, termasuk ekstensi lewat GNOME Shell bersarang.
-4. Commit dan beri tag, mis. `git tag -a v1.3.0 -m "HP Kamera 1.3.0"`.
+4. Commit dan beri tag, mis. `git tag -a v1.3.1 -m "HP Kamera 1.3.1"`.

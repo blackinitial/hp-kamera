@@ -398,5 +398,20 @@ class AutostartTests(unittest.TestCase):
                 self.assertFalse(ctl.autostart_enabled())
 
 
+class IslandHiddenMarkerTests(unittest.TestCase):
+    def test_hidden_marker_set_and_cleared(self):
+        import hp_kamera_app as app
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(app.GLib, "get_user_cache_dir", return_value=tmp):
+                marker = Path(tmp) / "hp-kamera" / "island-hidden"
+                app._set_island_hidden(True)
+                self.assertTrue(marker.exists())
+                app._set_island_hidden(False)
+                self.assertFalse(marker.exists())
+                app._set_island_hidden(False)
+                self.assertFalse(marker.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

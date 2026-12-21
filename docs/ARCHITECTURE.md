@@ -63,7 +63,7 @@ Skrip bash mandiri (tanpa dependensi Python kecuali untuk scanner LAN & keluaran
 
 ```json
 {
-  "version": "1.3.0",
+  "version": "1.3.1",
   "device": {
     "path": "/dev/video10",
     "label": "HP_Kamera",
@@ -155,7 +155,7 @@ Prioritas tampilan `derive_state`:
   - Ganti kamera/resolusi: bila stream aktif langsung `controller.start(camera, size)` (satu perintah, tanpa `preset` terpisah); bila tidak aktif cukup `controller.preset(camera, size)`.
   - Mode otomatis: `controller.set_auto(enabled)`.
   - Autostart: `ctl.set_autostart(enabled)` langsung di proses.
-  - Keluar: `quit_app()` menghentikan `CameraFeed`, melepas ikon panel, lalu `self.quit()`.
+  - Keluar: `quit_app()` menulis penanda `island-hidden`, menghentikan `CameraFeed`, melepas ikon panel, lalu `self.quit()`. `do_command_line` tanpa `--quit` menghapus penanda itu sehingga island tampil lagi saat aplikasi dibuka.
 - **Presenter ikon panel cadangan**: `IconName`, `Title`, `IconAccessibleDesc` diperbarui setiap polling melalui `set_icon_full` / `set_title`; ikon aktif/menunggu/mati/peringatan dipilih oleh `derive_state`. Saat island aktif `self.indicator` bernilai `None`, jadi pembaruan ini dilewati.
 
 ## 4. Modul pratinjau: `src/hp_kamera_preview.py`
@@ -183,9 +183,9 @@ Ekstensi GJS (`uuid: hp-kamera@local`, `shell-version: 46–50`) yang menjadi UI
 - `stylesheet.css` — tema gelap dan terang ala Isle (`.hp-kamera-panel.light`, `.hp-kamera-menu.light`): permukaan kaca, radius 20 px, garis tipis, aksen biru–cyan, gradien tombol utama/stop, animasi CSS transition; inset konten seragam 6 px dan aturan padding item menu dibatasi ke `.hp-kamera-menu` agar presisi; label pil dan badge diberi `min-width` agar tidak terpotong saat top bar sempit.
 - **Data & aksi** — polling `hp-kamera status --json` tiap 2,5 dtk dan saat menu dibuka lewat `Gio.Subprocess`; aksi `start <kamera> <ukuran>`, `stop`, `preset <kamera> <ukuran>` (hanya saat stream tidak aktif), dan `auto on|off`; saat aktif, ganti kamera/resolusi langsung satu perintah `start`; tombol **Panel** menjalankan `hp-kamera-app`.
 - **Pilihan optimistis & antrean** — `_desiredCamera`/`_desiredSize` menyimpan pilihan pengguna, `_queued` mengantrikan klik yang masuk saat aksi masih berjalan, dan `_activeOverride` mencegah hasil polling lama menimpa pilihan baru selama stream dimulai ulang. `_finishBusy()` memproses antrean sebelum polling konfirmasi, sehingga memilih kamera belakang lalu resolusi tidak pernah melompat kembali ke kamera depan.
-- **Tema & bahasa di island** — tombol tema di header menu dan tombol bahasa di footer membaca/menulis `~/.config/hp-kamera/prefs.json` (format sama dengan aplikasi) lalu menerapkan kelas `.light` dan menerjemahkan ulang label lewat tabel `EN` di `extension.js`. Polling berkala juga membaca perubahan prefs dari aplikasi sehingga island dan jendela tetap sinkron. Tombol **Keluar aplikasi**/`Quit app` menjalankan `hp-kamera-app --quit`.
+- **Tema & bahasa di island** — tombol tema di header menu dan tombol bahasa di footer membaca/menulis `~/.config/hp-kamera/prefs.json` (format sama dengan aplikasi) lalu menerapkan kelas `.light` dan menerjemahkan ulang label lewat tabel `EN` di `extension.js`. Polling berkala juga membaca perubahan prefs dari aplikasi sehingga island dan jendela tetap sinkron. Tombol **Keluar aplikasi**/`Quit app` menulis `~/.cache/hp-kamera/island-hidden`, menyembunyikan tombol panel, lalu menjalankan `hp-kamera-app --quit`; polling membaca penanda itu sehingga tombol daya header/tray/CLI ikut menyembunyikan pil, dan menghapusnya kembali saat aplikasi dibuka.
 - **Status ringkas** — label pil dan warna mengikuti `derive_state` versi JS: `LIVE` (aktif), `Siap`/`Ready` (terhubung), `Periksa`/`Check` (terkunci/izin), `Kamera` (menunggu/jeda); badge header memakai `LIVE`/`SIAP`/`KUNCI`/`IZIN`/`JEDA`/`OFF` (bahasa Inggris: `LIVE`/`READY`/`LOCKED`/`PERM`/`PAUSED`/`OFF`).
-- **Penanda aktif** — `enable()` menulis `~/.cache/hp-kamera/island-active` dan tiap polling memperbarui mtime-nya (heartbeat); `disable()` menghapusnya. Aplikasi GTK memakai penanda ini untuk memilih island vs AppIndicator.
+- **Penanda aktif** — `enable()` menulis `~/.cache/hp-kamera/island-active` dan tiap polling memperbarui mtime-nya (heartbeat); `disable()` menghapusnya. Aplikasi GTK memakai penanda ini untuk memilih island vs AppIndicator. Penanda `~/.cache/hp-kamera/island-hidden` menyembunyikan pil (`button.visible = false`) selama aplikasi ditutup lewat aksi keluar dan pil muncul lagi saat penanda dihapus.
 - Tanpa API D-Bus kustom; kegagalan CLI ditangani lewat `try/catch` + `logError` tanpa mematikan Shell.
 
 ## 6. Pemasangan dan integrasi desktop
