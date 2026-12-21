@@ -79,7 +79,7 @@ tail -n 30 ~/.local/state/hp-kamera/daemon.log
 - Ekstensi island dan AppIndicator tidak seharusnya tampil bersamaan. Aplikasi memeriksa penanda `~/.cache/hp-kamera/island-active` (heartbeat; dianggap aktif bila diperbarui ≤ 8 dtk lalu) tiap 2 detik dan menyembunyikan AppIndicator (status PASSIVE) saat island aktif.
 - Jika keduanya sempat muncul sesaat setelah login, tunggu ±2 detik sampai polling berikutnya; atau jalankan ulang `hp-kamera-app`:
   ```bash
-  pkill -f hp_kamera_app.py; hp-kamera-app --tray &
+  hp-kamera-app --quit; hp-kamera-app --tray &
   ```
 - Pastikan tidak ada proses aplikasi lama yang belum dimatikan: `pgrep -af hp_kamera_app.py`.
 - Jika island aktif tetapi ingin memakai AppIndicator cadangan, nonaktifkan ekstensi (`gnome-extensions disable hp-kamera@local` lalu logout/login) — aplikasi akan menampilkan AppIndicator kembali (status ACTIVE).
@@ -99,10 +99,10 @@ tail -n 30 ~/.local/state/hp-kamera/daemon.log
 
 - Tema (gelap/terang) dan bahasa (Indonesia/English) disimpan di `~/.config/hp-kamera/prefs.json`, mis. `{"theme":"light","lang":"en"}`. Aplikasi dan island membaca berkas yang sama; aplikasi memeriksa mtime tiap 2 detik dan island tiap polling.
 - Jika tampilan tidak ikut berubah: pastikan berkas valid (nilai tema selain `dark`/`light` atau bahasa selain `id`/`en` otomatis dikembalikan ke default `dark`/`id`); ubah lewat tombol tema/bahasa di header jendela atau menu island. Menghapus berkas mengembalikan default.
-- Tombol **×** di header hanya menyembunyikan jendela ke panel. Untuk menghentikan aplikasi sepenuhnya, gunakan tombol daya di header, item **Keluar dari Aplikasi** di menu tray/island, atau `hp-kamera-app --quit`. Penanda `~/.cache/hp-kamera/island-hidden` membuat pil island ikut tersembunyi; membuka aplikasi lagi (launcher/tray) menghapus penanda dan memunculkan pil. Jika pil masih tertinggal setelah keluar pada versi lama, jalankan `./install.sh` lalu logout/login (atau muat ulang ekstensi).
-- Jika island masih memakai tampilan/tombol versi lama setelah pembaruan: jalankan `./install.sh` lalu logout/login sekali (atau `hp-kamera-app --quit` lalu buka ulang aplikasi untuk memuat versi baru).
+- Tombol **×** di header hanya menyembunyikan jendela ke panel. Untuk menghentikan aplikasi panel sepenuhnya, gunakan tombol daya di header, tombol **Keluar aplikasi** di footer island, item **Keluar dari Panel** di menu AppIndicator/tray, atau `hp-kamera-app --quit`. Penanda `~/.cache/hp-kamera/island-hidden` membuat pil island ikut tersembunyi; membuka aplikasi lagi (launcher/tray) menghapus penanda dan memunculkan pil. Stream kamera dan layanan mode otomatis tidak ikut berhenti saat aplikasi panel ditutup; hentikan lewat `hp-kamera stop` bila perlu. Jika pil masih tertinggal setelah keluar pada versi lama, jalankan `./install.sh` lalu logout/login (atau muat ulang ekstensi).
+- Jika island masih memakai tampilan/tombol versi lama setelah pembaruan: jalankan `./install.sh` lalu logout/login sekali. Untuk memperbarui jendela kontrol saja, `hp-kamera-app --quit` lalu buka ulang aplikasi sudah cukup.
 
-## Jendela `M20xxx` / scrcpy tidak muncul atau kamera mati-hidup
+## Jendela scrcpy tidak muncul atau kamera mati-hidup
 
 - Jendela scrcpy sengaja tidak ditampilkan: backend menjalankan `scrcpy` dengan `--no-window --no-audio` (pratinjau ada di jendela kontrol). Ini normal.
 - Bila kamera sempat mati-hidup berulang: pastikan memakai `hp-kamera` 1.3.1 (`hp-kamera version`) yang membungkus `scrcpy` dengan `stdbuf -oL -eL` dan membaca status sink v4l2 dengan benar. Jalankan ulang `./install.sh` bila versi masih lama.

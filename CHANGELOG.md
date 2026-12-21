@@ -2,6 +2,12 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [Unreleased]
+
+### Diperbaiki
+
+- `uninstall.sh` ikut membersihkan penanda `~/.cache/hp-kamera/island-hidden` agar berkas cache tidak tertinggal.
+
 ## [1.3.1] — 2026-12-21
 
 ### Diperbaiki
@@ -18,7 +24,7 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
   - ekstensi island: tombol tema di header menu; kelas `.light` mengganti permukaan pil dan popup menjadi kaca terang;
   - jendela kontrol memakai CSS `decoration` + `window.hp-window.light` untuk seluruh permukaan, header, tombol, tile, panel samping, chip, switch, dan kartu tips; panggung pratinjau tetap gelap di kedua tema agar frame kamera kontras.
 - **Dukungan bahasa Indonesia & Inggris** — terjemahan `EN` untuk status, menu tray, header, tombol, placeholder, tooltip, dan footer di aplikasi maupun popup island. Tombol `ID`/`EN` ada di header aplikasi dan footer menu island; perubahan dari satu pihak terbaca pihak lain (aplikasi memeriksa mtime `prefs.json` tiap polling 2 dtk, ekstensi membaca/menulis berkas yang sama).
-- **Tombol keluar aplikasi** — tombol header (ikon daya, tooltip `Keluar dari aplikasi`/`Quit app`), item menu tray `Keluar dari Aplikasi`/`Quit App`, tombol footer island `Keluar aplikasi`/`Quit app` yang memanggil `hp-kamera-app --quit`, serta opsi CLI baru `hp-kamera-app --quit`. Menutup jendela (×) tetap menyembunyikan ke panel.
+- **Tombol keluar aplikasi** — tombol header (ikon daya, tooltip `Keluar dari aplikasi`/`Quit the application`), item menu tray `Keluar dari Panel`/`Quit Panel`, tombol footer island `Keluar aplikasi`/`Quit app` yang memanggil `hp-kamera-app --quit`, serta opsi CLI baru `hp-kamera-app --quit`. Menutup jendela (×) tetap menyembunyikan ke panel.
 - **Sudut membulat penuh di keempat sisi jendela kontrol** — `decoration { border-radius: 18px }`, headerbar `18px 18px 0 0`, dan seluruh elemen panel/sidebar/chip/tile ikut membulat; tanpa celah hitam di bawah headerbar.
 - **Unit test preferensi & presentasi Inggris** (`tests/test_ctl.py`): `PrefsTests` (default, berkas rusak/nilai tidak valid, simpan+muat, path tetap `~/.config/hp-kamera/prefs.json` meski `XDG_CONFIG_HOME` berbeda, `translate` ID/EN) dan `EnglishPresentationTests` (`derive_state`/label/status berbahasa Inggris). Total menjadi **30 test**; `hp_kamera_prefs.py` ikut diperiksa `make syntax` dan dipasang `install.sh`.
 
@@ -34,7 +40,7 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan ve
 ### Diperbaiki
 
 - **Kamera belakang + pilih resolusi malah kembali ke kamera depan** — ekstensi dan aplikasi tidak lagi menimpa pilihan baru dengan status lama saat stream dimulai ulang; pilihan kamera dan ukuran dikirim bersamaan dalam satu perintah `start belakang <ukuran>` dan polling berikutnya mengonfirmasi keadaan nyata.
-- **Jendela `M20xxx` scrcpy muncul dan kamera mati-hidup berulang** — `--no-window --no-audio` mencegah jendela scrcpy tampil di desktop, dan output `stdbuf -oL -eL` membuat backend membaca status sink v4l2 apa adanya sehingga tidak salah mengira scrcpy gagal lalu mematikan-menyalakan kamera berulang.
+- **Jendela scrcpy muncul dan kamera mati-hidup berulang** — `--no-window --no-audio` mencegah jendela scrcpy tampil di desktop, dan output `stdbuf -oL -eL` membuat backend membaca status sink v4l2 apa adanya sehingga tidak salah mengira scrcpy gagal lalu mematikan-menyalakan kamera berulang.
 - **Celah hitam kecil di sudut bawah headerbar** — `border-radius` dihapus dari node `window` (perataan sudut cukup lewat `decoration`), sehingga tidak ada lagi segitiga hitam di pertemuan headerbar dan konten.
 - **Judul placeholder tak terlihat di mode terang** — latar panggung pratinjau kini benar-benar dirender, sehingga teks terang placeholder tampil di atas panggung gelap.
 

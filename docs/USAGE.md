@@ -14,7 +14,7 @@ Tanpa kabel sama sekali (Android 11+):
 
 ```bash
 hp-kamera pair                 # memakai IP:port + kode dari layar HP (panduan interaktif)
-hp-kamera pair 192.168.43.129:37821 123456   # atau berikan langsung
+hp-kamera pair 192.168.1.50:37821 123456   # atau berikan langsung
 ```
 
 Setelah dipasangkan, `hp-kamera` menyimpan alamat ADB nirkabel dan menemukannya kembali otomatis.
@@ -39,15 +39,15 @@ Klik pil untuk membuka popup menu island:
 - **Panel** — membuka jendela kontrol lengkap dengan pratinjau kamera.
 - **Kamera** — tombol tersegmentasi `Depan` / `Belakang`; saat stream aktif, memilih kamera memulai ulang stream dengan kamera baru.
 - **Resolusi** — chip 2×2 `720p (HD 16:9)`, `480p (VGA 4:3)`, `960p (4:3)`, `1080p (FHD 16:9)`; pilihan disimpan sebagai default berikutnya.
-- **Mode otomatis** — switch untuk menyalakan/mematikan layanan `hp-kamera-auto.service`.
+- **Mode otomatis** — switch untuk menyalakan/mematikan layanan `hp-kamera-auto.service` (label menu AppIndicator: **Mode otomatis (deteksi HP)**).
 
-Semua aksi di menu memakai CLI `hp-kamera`; status diperbarui otomatis tiap ±2,5 detik dan saat menu dibuka.
+Aksi kamera, pilihan kamera/resolusi, dan mode otomatis memakai CLI `hp-kamera`; tombol **Panel** dan **Keluar aplikasi** memanggil `hp-kamera-app`, sedangkan tema/bahasa ditulis langsung ke `~/.config/hp-kamera/prefs.json`. Status diperbarui otomatis tiap ±2,5 detik dan saat menu dibuka.
 
 ### Tema dan bahasa di island
 
 - Tombol **tema** (ikon matahari di mode gelap, bulan di mode terang) ada di header popup menu; pil top bar dan popup ikut berubah antara kaca gelap dan kaca terang.
 - Tombol **bahasa** ada di footer menu (`English` saat bahasa Indonesia, `Bahasa Indonesia` saat bahasa Inggris). Seluruh label menu, pil (`Siap`/`Ready`, `Periksa`/`Check`, `Kamera`), badge, dan tooltip ikut berganti bahasa.
-- Tombol **Keluar aplikasi** / **Quit app** di footer menyembunyikan pil island dan menghentikan aplikasi HP Kamera sepenuhnya (setara `hp-kamera-app --quit`); membuka aplikasi lagi memunculkan kembali pil. Menutup menu saja tidak menghentikan aplikasi.
+- Tombol **Keluar aplikasi** / **Quit app** di footer menutup aplikasi panel, menghapus pil island dari top bar, dan menghentikan pratinjau (setara `hp-kamera-app --quit`). Stream kamera yang sedang berjalan dan layanan mode otomatis tidak ikut dihentikan — gunakan **Hentikan kamera** atau `hp-kamera stop` bila ingin mematikannya. Membuka aplikasi lagi memunculkan kembali pil; menutup menu saja tidak menghentikan aplikasi.
 - Tema dan bahasa disimpan di `~/.config/hp-kamera/prefs.json` (`{"theme":"dark|light","lang":"id|en"}`) sehingga pilihan dari jendela kontrol langsung terbaca island dan sebaliknya.
 
 ### Cadangan AppIndicator
@@ -64,7 +64,7 @@ Buka lewat tombol **Panel** di popup island (atau **Panel Kontrol…** pada menu
 
 Di headerbar terdapat tombol-tombol berikut (dari kiri ke kanan):
 
-- **Keluar aplikasi** (ikon daya) — menutup aplikasi dan menghentikan serta menyembunyikan panel top bar; tooltip `Keluar dari aplikasi` / `Quit app`.
+- **Keluar aplikasi** (ikon daya) — menutup aplikasi panel dan menyembunyikan pil top bar; stream kamera dan layanan mode otomatis tidak ikut dihentikan. Tooltip `Keluar dari aplikasi` / `Quit the application`.
 - **Bahasa** (`ID`/`EN`) — berganti Indonesia ↔ English; label, menu tray, tooltip, placeholder, dan tombol ikut berubah.
 - **Tema** (matahari di mode gelap, bulan di mode terang) — berganti gelap ↔ terang; tooltip `Mode terang`/`Mode gelap` atau `Light mode`/`Dark mode`.
 - **Tutup** (×) — menyembunyikan jendela ke panel; aplikasi dan stream tetap berjalan.
@@ -93,7 +93,7 @@ Perubahan tema/bahasa langsung ditulis ke `~/.config/hp-kamera/prefs.json`; bila
 
 ### Perilaku jendela
 
-- Hanya ada satu tombol **tutup** (×) di headerbar. Menutup jendela (tombol × atau Alt+F4) menyembunyikannya ke panel; aplikasi dan stream tetap hidup di top bar. Untuk mematikan aplikasi sepenuhnya, pakai tombol **daya** di header, menu tray/top bar **Keluar aplikasi**, atau `hp-kamera-app --quit`; pil island ikut hilang dan muncul lagi saat aplikasi dibuka kembali.
+- Hanya ada satu tombol **tutup** (×) di headerbar. Menutup jendela (tombol × atau Alt+F4) menyembunyikannya ke panel; aplikasi dan stream tetap hidup di top bar. Untuk mematikan aplikasi panel sepenuhnya, pakai tombol **daya** di header, tombol **Keluar aplikasi** di footer island, item **Keluar dari Panel** di menu AppIndicator/tray, atau `hp-kamera-app --quit`; pil island ikut hilang dan muncul lagi saat aplikasi dibuka kembali. Stream kamera tetap berjalan setelah aplikasi panel ditutup — hentikan lewat tombol **Hentikan Kamera** atau `hp-kamera stop` bila tidak dipakai.
 - Pratinjau hanya berjalan saat jendela terlihat; menyembunyikan jendela menghentikan pembacaan `/dev/video10` sampai jendela dibuka lagi.
 - Status diperbarui otomatis setiap 2 detik. Baris error backend muncul dengan animasi slide tanpa menggeser kontrol secara tiba-tiba; selama aksi berjalan semua kontrol dinonaktifkan sementara.
 

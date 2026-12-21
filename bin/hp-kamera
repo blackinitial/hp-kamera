@@ -438,7 +438,7 @@ cmd_start() {
   local tried_size pid ok i lasterr="" start_ok=0 used_size=""
   # scrcpy mem-buffer stdout saat diarahkan ke berkas; tanpa stdbuf baris
   # "v4l2 sink started" baru muncul setelah proses berhenti sehingga loop
-  # tunggu selalu timeout. --no-window menyembunyikan jendela device (M20xxx)
+  # tunggu selalu timeout. --no-window menyembunyikan jendela scrcpy
   # sekaligus mematikan pemutaran video (implisit --no-playback).
   local flush=()
   command -v stdbuf >/dev/null 2>&1 && flush=(stdbuf -oL -eL)

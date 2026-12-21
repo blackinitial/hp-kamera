@@ -40,11 +40,12 @@ make desktop-validate  # validasi berkas .desktop
 make check             # semuanya
 ```
 
-Cakupan test saat ini (`tests/test_ctl.py`, 30 test):
+Cakupan test saat ini (`tests/test_ctl.py`, 31 test):
 
 - `PresentationTests` — `mode_label`, `auto_status_text`, `device_summary`, `SIZE_PRESETS`/`size_ratio`/`size_preset`, helper format & label, `state_key`, dan seluruh cabang `derive_state` (termasuk `active_camera`, `active_size`, `frame_ratio`).
 - `ControllerTests` — pembentukan argumen CLI, parsing JSON, JSON tidak valid, exit code gagal, biner hilang, timeout.
 - `AutostartTests` — membuat/menghapus berkas autostart dan membaca `X-GNOME-Autostart-enabled=false`.
+- `IslandHiddenMarkerTests` — penanda `island-hidden` dibuat saat keluar dan dihapus idempoten saat aplikasi dibuka.
 - `PrefsTests` — nilai default, berkas rusak/nilai tidak valid, simpan + muat, path tetap `~/.config/hp-kamera/prefs.json` meski `XDG_CONFIG_HOME` berbeda, `translate` ID/EN dan format placeholder.
 - `EnglishPresentationTests` — `derive_state`, label kamera, ringkasan status, dan presentasi berbahasa Inggris.
 
@@ -73,7 +74,7 @@ Pengujian manual yang disarankan sebelum rilis:
    - tanpa HP, bisa memakai writer sintetis `gst-launch-1.0 videotestsrc is-live=true ! video/x-raw,format=YUY2,width=640,height=480,framerate=15/1 ! v4l2sink device=/dev/video10` (hentikan daemon otomatis dulu);
    - tutup jendela ke tray → `fuser /dev/video10` tidak lagi menampilkan proses Python aplikasi; buka lagi → pratinjau tersambung kembali;
    - cek keempat sudut jendela membulat rapi (tanpa celah hitam di bawah headerbar) di tema gelap dan terang.
-6. Uji dengan HP sungguhan: USB, Wi-Fi, layar terkunci, ganti kamera/resolusi (termasuk belakang → resolusi lain tidak boleh kembali ke depan), latensi, tidak ada jendela `M20xxx` scrcpy, dan situs SSCASN di Chrome.
+6. Uji dengan HP sungguhan: USB, Wi-Fi, layar terkunci, ganti kamera/resolusi (termasuk belakang → resolusi lain tidak boleh kembali ke depan), latensi, tidak ada jendela scrcpy di desktop, dan situs SSCASN di Chrome.
 7. Di sesi nyata: logout/login setelah `./install.sh`, verifikasi hanya ada satu pil island di top bar, satu launcher **HP Kamera** di menu aplikasi, dan dock menampilkan ikon/nama **HP Kamera** saat jendela kontrol dibuka.
 
 ## Konvensi kode

@@ -9,7 +9,7 @@ HP Kamera terdiri dari tiga lapisan yang terpisah jelas:
 |  - pil island di top bar       |  stop / preset / auto        | - scrcpy -> v4l2loopback     |
 |  - popup menu island           | <--------------------------- | - daemon systemd --user      |
 +--------------------------------+      stdout / exit code       +------------------------------+
-         | heartbeat cache (island-active)                                |
+         | penanda cache (island-active / island-hidden)                  |
          v                                                               |
 +--------------------------------+                                       |
 | hp_kamera_app.py (GTK 3)       |  status/start/stop/preset/auto        |
@@ -36,7 +36,7 @@ Skrip bash mandiri (tanpa dependensi Python kecuali untuk scanner LAN & keluaran
 - **Konfigurasi**: `VERSION`, `DEV` (`HP_KAMERA_DEV`, default `/dev/video10`), `STATE_DIR` (`${XDG_STATE_HOME:-~/.local/state}/hp-kamera`), `SCRCPY` (`HP_KAMERA_SCRCPY` → `~/.local/opt/scrcpy-linux-x86_64-v5.1/scrcpy` → `PATH`).
 - **Deteksi HP** (`pick_serial` / `adb_online`): ADB USB, daftar alamat Wi-Fi tersimpan (`wifi_addr`, maksimal 5), mDNS `_adb-tls-connect`, lalu pemindaian subnet port 5555 (scanner Python ber-thread dengan fallback bash). Bisa memilih perangkat lewat `HP_KAMERA_SERIAL`.
 - **Pindah otomatis ke Wi-Fi**: bila perangkat USB melaporkan IP `wlan0`/`wlan`/`swlan` yang satu subnet dengan PC, backend menjalankan `adb connect ip:5555` lalu memakai jalur nirkabel (kecuali `prefer_wifi`/`no_auto_wifi` dimatikan lewat `hp-kamera wifi off`).
-- **Streaming**: menjalankan `stdbuf -oL -eL scrcpy -s <serial> --video-source=camera --camera-id=... --camera-size=... --camera-fps=30 --v4l2-sink=$DEV --no-window --no-audio --no-control ...` di latar, menyimpan PID ke `scrcpy.pid` dan log ke `scrcpy.log`. `--no-window --no-audio` mencegah jendela scrcpy (`M20xxx`) muncul di desktop, sedangkan `stdbuf -oL -eL` membuat log baris-per-baris terbaca benar sehingga backend tidak salah mengira sink gagal dan tidak mematikan-menyalakan kamera berulang. Bitrate Wi-Fi 4M, kabel mengikuti bawaan scrcpy. Backend menunggu hingga **30 detik** (150 × 0,2 dtk) sampai `scrcpy` benar-benar membuka sink v4l2, karena membuka kamera HP bisa memakan 5–15 detik terutama lewat Wi-Fi. `stop` menunggu proses berhenti maksimal 1 dtk sebelum `SIGKILL`.
+- **Streaming**: menjalankan `stdbuf -oL -eL scrcpy -s <serial> --video-source=camera --camera-id=... --camera-size=... --camera-fps=30 --v4l2-sink=$DEV --no-window --no-audio --no-control ...` di latar, menyimpan PID ke `scrcpy.pid` dan log ke `scrcpy.log`. `--no-window --no-audio` mencegah jendela scrcpy muncul di desktop, sedangkan `stdbuf -oL -eL` membuat log baris-per-baris terbaca benar sehingga backend tidak salah mengira sink gagal dan tidak mematikan-menyalakan kamera berulang. Bitrate Wi-Fi 4M, kabel mengikuti bawaan scrcpy. Backend menunggu hingga **30 detik** (150 × 0,2 dtk) sampai `scrcpy` benar-benar membuka sink v4l2, karena membuka kamera HP bisa memakan 5–15 detik terutama lewat Wi-Fi. `stop` menunggu proses berhenti maksimal 1 dtk sebelum `SIGKILL`.
 - **Persiapan bangunkan HP cepat**: `phone_wake_prep` menggabungkan `settings put global stay_on_while_plugged_in 7`, pemeriksaan status wake, dan `wm dismiss-keyguard` dalam satu putaran ADB; `stay_awake_on`/`stay_awake_off` masing-masing menulis setting sekali. Sebelum `scrcpy` dimulai, `free_phone_camera` hanya mereset aplikasi kamera bawaan bila kamera belum dipegang proses milik backend.
 - **Penanganan keadaan**: menunggu layar terkunci (`UNLOCK_WAIT`) dan menandai `started_locked` agar daemon menyegarkan stream setelah layar dibuka; memaksa berhenti aplikasi kamera bawaan yang berebut kamera; **membunuh server `com.genymobile.scrcpy.Server` yatim** di HP yang masih memegang kamera dari sesi sebelumnya; menekan tombol HOME; fallback ukuran 640×480/1280×720 bila ukuran tidak didukung; validasi PID lewat `/proc/$pid/cmdline` agar tidak membunuh proses lain.
 - **Mode otomatis**: `hp-kamera auto on` menulis `~/.config/systemd/user/hp-kamera-auto.service` (menjalankan `hp-kamera daemon`), lalu enable + restart. Daemon mengulang deteksi dan menyalakan stream bila belum aktif; `paused` mencegahnya menyalakan ulang setelah `hp-kamera stop`.
@@ -73,11 +73,11 @@ Skrip bash mandiri (tanpa dependensi Python kecuali untuk scanner LAN & keluaran
   "adb": {
     "connected": true,
     "unauthorized": false,
-    "serial": "192.168.43.129:5555",
+    "serial": "192.168.1.50:5555",
     "mode": "wifi",
-    "model": "Infinix X6853",
+    "model": "Pixel 7",
     "locked": false,
-    "known_wifi": ["192.168.43.129:5555"]
+    "known_wifi": ["192.168.1.50:5555"]
   },
   "stream": {
     "active": true,
@@ -120,7 +120,7 @@ Modul Python murni (tanpa `gi`) agar mudah diuji dan dipakai ulang:
 
 ### Preferensi bersama: `src/hp_kamera_prefs.py`
 
-Modul murni tanpa `gi` yang dipakai aplikasi, ekstensi, dan unit test:
+Modul murni tanpa `gi` yang dipakai aplikasi dan unit test (ekstensi GNOME membaca/menulis berkas JSON yang sama lewat GJS):
 
 - `prefs_path()` — selalu `~/.config/hp-kamera/prefs.json` (tidak terpengaruh `XDG_CONFIG_HOME`).
 - `load_prefs()` / `save_prefs(theme=..., lang=...)` — membaca dengan fallback aman (`dark`, `id`) bila berkas belum ada/rusak/nilai tidak valid; menulis atomik via berkas sementara + `os.replace`.
@@ -156,7 +156,7 @@ Prioritas tampilan `derive_state`:
   - Mode otomatis: `controller.set_auto(enabled)`.
   - Autostart: `ctl.set_autostart(enabled)` langsung di proses.
   - Keluar: `quit_app()` menulis penanda `island-hidden`, menghentikan `CameraFeed`, melepas ikon panel, lalu `self.quit()`. `do_command_line` tanpa `--quit` menghapus penanda itu sehingga island tampil lagi saat aplikasi dibuka.
-- **Presenter ikon panel cadangan**: `IconName`, `Title`, `IconAccessibleDesc` diperbarui setiap polling melalui `set_icon_full` / `set_title`; ikon aktif/menunggu/mati/peringatan dipilih oleh `derive_state`. Saat island aktif `self.indicator` bernilai `None`, jadi pembaruan ini dilewati.
+- **Presenter ikon panel cadangan**: `IconName`, `Title`, `IconAccessibleDesc` diperbarui setiap polling melalui `set_icon_full` / `set_title`; ikon aktif/menunggu/mati/peringatan dipilih oleh `derive_state`. Jika island sudah aktif sejak awal, `self.indicator` tetap `None` sehingga pembaruan ikon dilewati; bila indikator pernah dibuat, objek yang sama hanya diubah ke status PASSIVE.
 
 ## 4. Modul pratinjau: `src/hp_kamera_preview.py`
 

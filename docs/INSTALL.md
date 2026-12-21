@@ -1,6 +1,6 @@
 # Panduan Instalasi
 
-Dokumen ini menjelaskan pemasangan lengkap HP Kamera di Ubuntu 24.04 (GNOME 46 Wayland). Sebagian besar langkah hanya perlu sekali per pengguna.
+Dokumen ini menjelaskan pemasangan lengkap HP Kamera. Panduan diuji di Ubuntu 24.04 (GNOME 46 Wayland); ekstensi island menargetkan GNOME Shell 46–50. Sebagian besar langkah hanya perlu sekali per pengguna.
 
 ## 1. Dependensi sistem
 
@@ -50,7 +50,7 @@ Backend mencari scrcpy di `~/.local/opt/scrcpy-linux-x86_64-v5.1/scrcpy` lalu di
 
 ## 3. Kamera virtual v4l2loopback
 
-Backend memakai `/dev/video10` dengan label `HP_Kamera` secara default. Konfigurasi persisten (bertahan setelah reboot) yang dipakai mesin pengembangan:
+Backend memakai `/dev/video10` dengan label `HP_Kamera` secara default. Contoh konfigurasi persisten (bertahan setelah reboot):
 
 ```bash
 sudo tee /etc/modprobe.d/v4l2loopback.conf >/dev/null <<'EOF'
@@ -114,7 +114,7 @@ Opsional, instal ke prefix lain:
 PREFIX=/path/lain ./install.sh
 ```
 
-Gunakan `make install` sebagai alias `./install.sh`.
+`PREFIX` memindahkan backend, aplikasi, launcher, dan ikon. Ekstensi GNOME serta berkas autostart tetap dipasang di lokasi standar pengguna (`~/.local/share/gnome-shell/extensions/` dan `~/.config/autostart/`) agar dimuat sesi desktop. Gunakan `make install` sebagai alias `./install.sh`.
 
 ## 5. Menjalankan
 
@@ -150,5 +150,8 @@ Skrip menghentikan aplikasi panel, menonaktifkan layanan `hp-kamera-auto.service
 | `HP_KAMERA_SCRCPY` | `~/.local/opt/scrcpy-linux-x86_64-v5.1/scrcpy` lalu `PATH` | Lokasi biner scrcpy |
 | `HP_KAMERA_SERIAL` | otomatis | Pilih serial ADB tertentu bila ada beberapa HP |
 | `HP_KAMERA_WAIT` | `20` | Detik menunggu HP muncul saat `start` |
+| `HP_KAMERA_SCAN` | `1` | Set `0` untuk mematikan pemindaian LAN otomatis |
+| `HP_KAMERA_AUTO_WIFI` | `1` | Set `0` untuk mematikan pindah otomatis USB → Wi-Fi |
+| `HP_KAMERA_FALLBACK` | `1` | Set `0` untuk mematikan fallback ukuran kamera 640×480/1280×720 |
 | `HP_KAMERA_NO_NOTIFY` | `0` | Set `1` untuk mematikan notifikasi desktop |
 | `HP_KAMERA_BIN` | dicari di `PATH` lalu `~/.local/bin/hp-kamera` | Backend yang dipakai aplikasi panel |
