@@ -1,0 +1,7 @@
+{
+  "uuid": "hp-kamera@local",
+  "name": "HP Kamera Island",
+  "description": "Pill kamera HP bergaya island di panel top bar GNOME: status langsung, mulai/hentikan, pilih kamera & resolusi, dan buka panel kontrol.",
+  "shell-version": ["46", "47", "48", "49", "50"],
+  "version": 1
+}

@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -81,6 +82,27 @@ def _pretty_size(size: str) -> str:
     return (size or "-").replace("x", "×").replace("X", "×")
 
 
+ISLAND_MARKER_MAX_AGE = 8.0
+
+
+def _island_marker_dir() -> Path:
+    return Path(GLib.get_user_cache_dir()) / "hp-kamera"
+
+
+def _shell_extension_enabled() -> bool:
+    """Benar bila ekstensi island GNOME aktif di Shell yang berjalan.
+
+    Ekstensi memperbarui penanda `island-active` tiap polling (±2,5 dtk);
+    penanda yang lebih tua dari 8 dtk dianggap basi (Shell mati/ekstensi
+    dinonaktifkan) sehingga AppIndicator cadangan dipakai lagi.
+    """
+    try:
+        mtime = (_island_marker_dir() / "island-active").stat().st_mtime
+    except OSError:
+        return False
+    return (time.time() - mtime) <= ISLAND_MARKER_MAX_AGE
+
+
 class HPKameraApplication(Gtk.Application):
     def __init__(self) -> None:
         super().__init__(
@@ -154,22 +176,15 @@ class HPKameraApplication(Gtk.Application):
         return 0
 
     def _poll_tick(self) -> bool:
-        if not self.busy:
+        self._ensure_indicator()
+        visible = self.window is not None and self.window.get_visible()
+        if not self.busy and (visible or self.indicator is not None):
             self._refresh_async()
         return True
 
     # ---------- tray / top bar ----------
 
     def _build_indicator(self) -> None:
-        self.indicator = AppIndicator.Indicator.new(
-            "hp-kamera",
-            ctl.ICON_OFF,
-            AppIndicator.IndicatorCategory.APPLICATION_STATUS,
-        )
-        self.indicator.set_status(AppIndicator.IndicatorStatus.ACTIVE)
-        self.indicator.set_title("HP Kamera")
-        self.indicator.set_icon_full(ctl.ICON_OFF, "HP Kamera")
-
         menu = Gtk.Menu()
 
         self.mi_header = Gtk.MenuItem(label="Menunggu HP")
@@ -236,7 +251,35 @@ class HPKameraApplication(Gtk.Application):
 
         menu.show_all()
         self.menu = menu
-        self.indicator.set_menu(menu)
+        self._ensure_indicator()
+
+    def _ensure_indicator(self) -> None:
+        """Tampilkan AppIndicator hanya bila ekstensi island tidak aktif.
+
+        Menu GTK selalu dibangun agar pembaruan status tidak perlu bercabang;
+        saat Shell memuat ekstensi island setelah login, ikon AppIndicator
+        dibuat PASSIVE (tersembunyi) sehingga hanya ada satu kontrol di top
+        bar, lalu diaktifkan lagi bila ekstensi tidak aktif.
+        """
+        island = _shell_extension_enabled()
+        if self.indicator is None:
+            if island or self.menu is None:
+                return
+            self.indicator = AppIndicator.Indicator.new(
+                "hp-kamera",
+                ctl.ICON_OFF,
+                AppIndicator.IndicatorCategory.APPLICATION_STATUS,
+            )
+            self.indicator.set_status(AppIndicator.IndicatorStatus.ACTIVE)
+            self.indicator.set_title("HP Kamera")
+            self.indicator.set_icon_full(ctl.ICON_OFF, "HP Kamera")
+            self.indicator.set_menu(self.menu)
+        else:
+            self.indicator.set_status(
+                AppIndicator.IndicatorStatus.PASSIVE
+                if island
+                else AppIndicator.IndicatorStatus.ACTIVE
+            )
 
     # ---------- jendela utama ----------
 
@@ -663,10 +706,8 @@ class HPKameraApplication(Gtk.Application):
             return
         self.window.show()
         self.window.present()
-        if self.view is None:
-            self._refresh_async()
-        else:
-            self._apply_preview()
+        self._refresh_async()
+        self._apply_preview()
 
     def _on_window_delete(self, *_args: Any) -> bool:
         if self.window is not None:
@@ -1155,6 +1196,11 @@ class HPKameraApplication(Gtk.Application):
 
 
 def main() -> int:
+    # Identitas proses: dipakai Wayland (app_id) dan X11 (WM_CLASS) agar dock
+    # mencocokkan hp-kamera.desktop, bukan nama berkas skrip.
+    GLib.set_prgname("hp-kamera")
+    GLib.set_application_name("HP Kamera")
+    Gdk.set_program_class("hp-kamera")
     app = HPKameraApplication()
     return app.run([sys.argv[0], *sys.argv[1:]])
 

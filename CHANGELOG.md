@@ -2,6 +2,35 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [1.2.0] — 2026-12-21
+
+### Ditambahkan
+
+- **Ekstensi island GNOME Shell `hp-kamera@local`** (`extension/`) — pil kamera modern bergaya Isle di top bar:
+  - pil kaca gelap dengan ikon kamera, label status ringkas (`Kamera`, `LIVE`, `Siap`, `Periksa`), dan titik status berdenyut saat stream aktif; warna beda untuk live (biru–cyan), peringatan (amber), siap (biru), dan mati (netral);
+  - popup menu island: header status (judul, model/kamera/resolusi, badge LIVE/OFF/dll.), tombol utama **Mulai/Hentikan kamera**, tombol **Panel**, pilihan kamera **Depan/Belakang**, chip resolusi 2×2 (`720p`, `480p`, `960p`, `1080p`), dan switch **Mode otomatis**;
+  - semua aksi memakai CLI `hp-kamera` (`status --json`, `start`, `stop`, `preset`, `auto on|off`) dan tombol **Panel** membuka `hp-kamera-app`; tidak ada API D-Bus kustom;
+  - animasi CSS halus, mask state `checked`, dan umpan balik sibuk (`Menyalakan…`, `Menghentikan…`, `Menerapkan…`).
+- **Deteksi island aktif** — ekstensi memperbarui penanda heartbeat `~/.cache/hp-kamera/island-active` tiap polling dan menghapusnya saat nonaktif; aplikasi GTK menganggap island aktif bila penanda lebih muda dari 8 detik dan hanya membuat AppIndicator bila tidak aktif (penanda basi diabaikan).
+
+### Diubah
+
+- **Satu ikon panel di top bar** — bila ekstensi island sudah aktif saat aplikasi mulai, aplikasi tidak membuat AppIndicator sama sekali; bila island baru muncul belakangan (mis. setelah logout/login) AppIndicator yang ada di-PASSIVE-kan (disembunyikan) dan di-ACTIVE-kan lagi bila penanda island basi, sehingga tidak pernah ada ikon ganda maupun masa tanpa kontrol. Bila island belum dimuat, AppIndicator tetap menjadi cadangan.
+- **Identitas launcher/dock** — `GLib.set_prgname("hp-kamera")`, `GLib.set_application_name("HP Kamera")`, `Gdk.set_program_class("hp-kamera")`, dan `StartupWMClass=hp-kamera` di `hp-kamera.desktop`; dock menampilkan ikon dan nama **HP Kamera**, bukan `hp_kamera_app.py`.
+- **Satu launcher aplikasi** — `install.sh` dan `uninstall.sh` membersihkan launcher lama `hp-kamera-start.desktop` / `hp-kamera-stop.desktop` dari menu aplikasi dan Desktop; hanya tersisa `hp-kamera.desktop`.
+- **Pemasangan ekstensi** — `install.sh` menyalin ekstensi ke `~/.local/share/gnome-shell/extensions/hp-kamera@local` dan mendaftarkan UUID-nya langsung ke `org.gnome.shell enabled-extensions` (karena GNOME Shell yang berjalan tidak memindai folder ekstensi baru), lalu mencoba `gnome-extensions enable`; `uninstall.sh` menonaktifkan/menghapus ekstensi, membersihkan UUID dari daftar enabled, dan menghapus penanda cache.
+- Versi backend `hp-kamera` dan aplikasi menjadi **1.2.0**.
+- Dokumentasi (README, INSTALL, USAGE, ARCHITECTURE, DEVELOPMENT, TROUBLESHOOTING) diperbarui untuk island, single-launcher, identitas dock, dan catatan logout/login sekali setelah pemasangan ekstensi.
+
+### Diperbaiki
+
+- **Ikon ganda/tiga di menu aplikasi** — entri Mulai/Stop lama dihapus saat instalasi dan pencabutan.
+- **Dock menampilkan `hp_kamera_app.py`** — app_id/WM_CLASS kini cocok dengan `hp-kamera.desktop`.
+
+### Catatan
+
+- GNOME Shell hanya memindai folder ekstensi saat mulai; setelah `./install.sh` pertama kali, **logout lalu login sekali** agar island termuat. Sebelum itu AppIndicator cadangan tetap muncul, jadi tidak ada masa tanpa kontrol kamera.
+
 ## [1.1.0] — 2026-12-20
 
 ### Ditambahkan

@@ -1,25 +1,31 @@
 # Arsitektur
 
-HP Kamera terdiri dari dua lapisan yang terpisah jelas:
+HP Kamera terdiri dari tiga lapisan yang terpisah jelas:
 
 ```text
-+------------------------------+     subprocess (CLI)      +------------------------------+
-|  hp_kamera_app.py (GTK 3)    |  ---------------------->  |  hp-kamera (bash backend)     |
-|  - AppIndicator top bar      |  status --json / start /  |  - deteksi ADB (USB/Wi-Fi)    |
-|  - Jendela kontrol           |  stop / preset / auto     |  - scrcpy -> v4l2loopback     |
-|  - Polling status 2 detik    |  <----------------------  |  - daemon systemd --user      |
-+------------------------------+     stdout / exit code    +------------------------------+
-              |                                                       |
-              |                                                       |
-      hp_kamera_ctl.py (tanpa GTK)                          /dev/video10 "HP_Kamera"
-      - BackendController                                          ^   |
-      - derive_state / SIZE_PRESETS / format helpers               |   | v4l2src
-      - autostart helpers                              Zoom / Chrome /   v
-                                                       OBS / SSCASN   hp_kamera_preview.py
-                                                                      (GStreamer appsink ->
-                                                                       Pillow/GdkPixbuf ->
-                                                                       Gtk.Image)
++--------------------------------+  CLI hp-kamera (subprocess)  +------------------------------+
+| extension/ (GJS, GNOME Shell)  | ---------------------------> | hp-kamera (bash backend)     |
+|  hp-kamera@local               |  status --json / start /     | - deteksi ADB (USB/Wi-Fi)    |
+|  - pil island di top bar       |  stop / preset / auto        | - scrcpy -> v4l2loopback     |
+|  - popup menu island           | <--------------------------- | - daemon systemd --user      |
++--------------------------------+      stdout / exit code       +------------------------------+
+         | heartbeat cache (island-active)                                |
+         v                                                               |
++--------------------------------+                                       |
+| hp_kamera_app.py (GTK 3)       |  status/start/stop/preset/auto        |
+|  - jendela kontrol + pratinjau | -------------------------------------+
+|  - AppIndicator cadangan       |                                       |
+|  - polling 2 dtk + cek penanda |                                       v
++--------------------------------+                            /dev/video10 "HP_Kamera"
+         |                                                                ^   |
+         | hp_kamera_ctl.py (tanpa GTK)                       Zoom / Chrome / OBS
+         | BackendController / derive_state                           |   | v4l2src
+         v                                                            |   v
+   presentasi & pengujian                                   hp_kamera_preview.py
+                                                            (GStreamer appsink -> Pillow/GdkPixbuf -> Gtk.Image)
 ```
+
+Top bar hanya punya **satu** kontrol HP Kamera: ekstensi island bila aktif, atau AppIndicator cadangan bila ekstensi belum/tidak termuat. Ekstensi berkomunikasi ke backend lewat CLI `hp-kamera` (tanpa API D-Bus kustom) dan membuka jendela kontrol dengan menjalankan `hp-kamera-app`.
 
 ## 1. Backend: `bin/hp-kamera`
 
@@ -56,7 +62,7 @@ Skrip bash mandiri (tanpa dependensi Python kecuali untuk scanner LAN & keluaran
 
 ```json
 {
-  "version": "1.1.0",
+  "version": "1.2.0",
   "device": {
     "path": "/dev/video10",
     "label": "HP_Kamera",
@@ -125,7 +131,9 @@ Prioritas tampilan `derive_state`:
 - `HPKameraApplication(Gtk.Application)` dengan `application_id="id.hpkamera.Control"` — **single instance**; menjalankan ulang tanpa `--tray` memunculkan jendela yang sudah ada.
 - Opsi: `--tray` (mulai tanpa menampilkan jendela; dipakai autostart) dan `--version`.
 - `hold()` dipanggil saat startup agar aplikasi tetap hidup ketika jendela disembunyikan. `delete-event` jendela diubah menjadi `hide()`.
-- **AppIndicator** (`AyatanaAppIndicator3.Indicator`, id `hp-kamera`) memakai ikon simbolik dari `data/icons/hicolor/scalable/status/` yang ditambahkan ke `Gtk.IconTheme` lewat `append_search_path`. Menu dibangun dari `Gtk.Menu` (item status nonaktif, check item stream, radio item kamera & resolusi, check item mode otomatis, aksi panel/refresh/keluar).
+- **Identitas proses**: `main()` memanggil `GLib.set_prgname("hp-kamera")`, `GLib.set_application_name("HP Kamera")`, dan `Gdk.set_program_class("hp-kamera")`; launcher memakai `StartupWMClass=hp-kamera` sehingga app_id Wayland/WM_CLASS X11 cocok dengan `hp-kamera.desktop` dan dock menampilkan ikon/nama **HP Kamera**.
+- **Panel top bar (satu kontrol)**: `_build_indicator()` selalu membangun `Gtk.Menu`, lalu `_ensure_indicator()` membuat `AyatanaAppIndicator3.Indicator` (id `hp-kamera`) **hanya bila** `_shell_extension_enabled()` false. Fungsi itu memeriksa mtime `~/.cache/hp-kamera/island-active` (heartbeat dari ekstensi tiap polling; dianggap aktif bila umur ≤ 8 dtk); `_poll_tick()` memanggil `_ensure_indicator()` tiap 2 detik sehingga saat island muncul ikon AppIndicator di-`PASSIVE`-kan (disembunyikan oleh ekstensi Ubuntu AppIndicators), dan saat island hilang/penanda basi objek yang sama di-`ACTIVE`-kan lagi tanpa membuat item duplikat. Tidak perlu logout untuk berpindah mode setelah keduanya berjalan.
+- **AppIndicator cadangan** memakai ikon simbolik dari `data/icons/hicolor/scalable/status/` yang ditambahkan ke `Gtk.IconTheme` lewat `append_search_path`. Menu dibangun dari `Gtk.Menu` (item status nonaktif, check item stream, radio item kamera & resolusi, check item mode otomatis, aksi panel/refresh/keluar).
 - **Jendela kontrol (UI v2)**: tema gelap *deep slate* (`data/style.css`), headerbar dengan judul dua baris dan **hanya tombol tutup** (`decoration_layout ":close"`). Kolom kiri berisi `Gtk.Overlay` panggung pratinjau (`Gtk.Stack` crossfade placeholder ↔ menyambungkan ↔ video), pil status LIVE/warning, bar info model/kamera/resolusi/mode, satu tombol utama Mulai/Hentikan (dengan spinner), dan tiga tile info. Kolom kanan berisi kontrol tersegmentasi kamera, chip resolusi 2×2, switch mode otomatis & autostart, kartu tips yang mengisi ruang secara fleksibel, serta footer format & versi. Tidak ada tombol refresh/hide duplikat — polling berjalan otomatis tiap 2 detik dan menutup jendela = menyembunyikan ke panel.
 - **Motion**: crossfade `Gtk.Stack`, `Gtk.Revealer` slide untuk pil/bar info/bar error, titik LIVE berdenyut via `GLib.timeout_add(55 ms)`, transisi CSS untuk hover/checked/switch, dan spinner pada tombol utama.
 - **Sinkronisasi pratinjau**: `_apply_preview()` hanya menyalakan `CameraFeed` saat stream aktif **dan** jendela terlihat; menyembunyikan jendela menghentikan pipeline agar `/dev/video10` tidak terus dibaca saat di tray.
@@ -135,7 +143,7 @@ Prioritas tampilan `derive_state`:
   - Ganti kamera/resolusi: `controller.preset(camera, size)`, lalu bila stream aktif `controller.start(camera, size)`.
   - Mode otomatis: `controller.set_auto(enabled)`.
   - Autostart: `ctl.set_autostart(enabled)` langsung di proses.
-- **Presenter ikon top bar**: `IconName`, `Title`, `IconAccessibleDesc` diperbarui setiap polling melalui `set_icon_full` / `set_title`; ikon aktif/menunggu/mati/peringatan dipilih oleh `derive_state`.
+- **Presenter ikon panel cadangan**: `IconName`, `Title`, `IconAccessibleDesc` diperbarui setiap polling melalui `set_icon_full` / `set_title`; ikon aktif/menunggu/mati/peringatan dipilih oleh `derive_state`. Saat island aktif `self.indicator` bernilai `None`, jadi pembaruan ini dilewati.
 
 ## 4. Modul pratinjau: `src/hp_kamera_preview.py`
 
@@ -153,8 +161,20 @@ Prioritas tampilan `derive_state`:
 - **Status**: `idle` → `connecting` → `live`; `unavailable` bila modul GStreamer tidak bisa diimpor. Perubahan state memicu callback yang memperbarui pil dan halaman pratinjau.
 - **Degradasi anggun**: impor `gi`/GStreamer dibungkus `try`; jika tidak tersedia, modul tetap bisa diimpor dan jendela menampilkan petunjuk paket. Tidak memerlukan `python3-gi-cairo` karena tidak ada gambar Cairo kustom dari Python.
 
-## 5. Pemasangan dan integrasi desktop
+## 5. Ekstensi island GNOME Shell: `extension/`
 
-`install.sh` menyalin backend, kode aplikasi (`hp_kamera_app.py`, `hp_kamera_ctl.py`, `hp_kamera_preview.py` — flat di `~/.local/lib/hp-kamera/` karena saling mengimpor dari direktori yang sama dan mencari `data/` di direktorinya), `style.css`, ikon, launcher `.desktop` dengan `Exec` absolut, serta berkas autostart. Wrapper `hp-kamera-app` memanggil `/usr/bin/python3` agar tidak bergantung pada `PATH` sesi desktop. Skrip juga memeriksa ketersediaan GStreamer + plugin dan Pillow sebagai peringatan (bukan kegagalan).
+Ekstensi GJS (`uuid: hp-kamera@local`, `shell-version: 46–50`) yang menjadi UI top bar utama:
 
-Karena memakai AppIndicator (StatusNotifierItem), ikon muncul di top bar melalui ekstensi `ubuntu-appindicators@ubuntu.com` dan `org.kde.StatusNotifierWatcher` milik GNOME Shell — tanpa perlu ekstensi GNOME kustom atau restart shell.
+- `metadata.json` — identitas ekstensi.
+- `extension.js` — `HPKameraIsland` membangun `PanelMenu.Button` berisi pil (`St.BoxLayout`) dengan ikon `camera-web-symbolic`, label status, dan titik denyut; popup menu `PopupMenu.PopupMenu` berisi header, tombol aksi, segmen kamera, grid chip resolusi, dan `PopupSwitchMenuItem` mode otomatis.
+- `stylesheet.css` — tema gelap ala Isle: permukaan `rgba(13,15,20,0.97)`, radius 20 px, garis tipis, aksen biru–cyan, gradien tombol utama/stop, animasi CSS transition; label pil dan badge diberi `min-width` agar tidak terpotong saat top bar sempit.
+- **Data & aksi** — polling `hp-kamera status --json` tiap 2,5 dtk dan saat menu dibuka lewat `Gio.Subprocess`; aksi `start <kamera> <ukuran>`, `stop`, `preset <kamera> <ukuran>` (diikuti `start` bila stream aktif), dan `auto on|off`; tombol **Panel** menjalankan `hp-kamera-app`.
+- **Status ringkas** — label pil dan warna mengikuti `derive_state` versi JS: `LIVE` (aktif), `Siap` (terhubung), `Periksa` (terkunci/izin), `Kamera` (menunggu/jeda); badge header memakai `LIVE`/`SIAP`/`KUNCI`/`IZIN`/`JEDA`/`OFF`.
+- **Penanda aktif** — `enable()` menulis `~/.cache/hp-kamera/island-active` dan tiap polling memperbarui mtime-nya (heartbeat); `disable()` menghapusnya. Aplikasi GTK memakai penanda ini untuk memilih island vs AppIndicator.
+- Tanpa API D-Bus kustom; kegagalan CLI ditangani lewat `try/catch` + `logError` tanpa mematikan Shell.
+
+## 6. Pemasangan dan integrasi desktop
+
+`install.sh` menyalin backend, kode aplikasi (`hp_kamera_app.py`, `hp_kamera_ctl.py`, `hp_kamera_preview.py` — flat di `~/.local/lib/hp-kamera/` karena saling mengimpor dari direktori yang sama dan mencari `data/` di direktori itu), `style.css`, ikon, satu launcher `.desktop` dengan `Exec` absolut dan `StartupWMClass=hp-kamera`, berkas autostart, serta ekstensi ke `~/.local/share/gnome-shell/extensions/hp-kamera@local`. Launcher lama `hp-kamera-start.desktop` / `hp-kamera-stop.desktop` dihapus. Wrapper `hp-kamera-app` memanggil `/usr/bin/python3` agar tidak bergantung pada `PATH` sesi desktop. Skrip juga memeriksa ketersediaan GStreamer + plugin dan Pillow sebagai peringatan (bukan kegagalan).
+
+Karena GNOME Shell yang sedang berjalan tidak memindai folder ekstensi baru, `install.sh` mendaftarkan `hp-kamera@local` langsung ke `org.gnome.shell enabled-extensions` (lalu mencoba `gnome-extensions enable`) dan mengingatkan untuk logout/login sekali. Sebelum login berikutnya, aplikasi tetap memakai AppIndicator cadangan; setelahnya island termuat dan AppIndicator otomatis di-PASSIVE-kan (tersembunyi). `uninstall.sh` menonaktifkan/menghapus ekstensi, menghapus UUID dari daftar enabled, dan membersihkan penanda cache.

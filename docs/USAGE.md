@@ -21,31 +21,39 @@ Setelah dipasangkan, `hp-kamera` menyimpan alamat ADB nirkabel dan menemukannya 
 
 > **Penting:** layar HP sebaiknya terbuka dan tidak terkunci selama kamera dipakai. Aplikasi menampilkan peringatan **Layar HP terkunci** dan daemon menyegarkan stream begitu layar dibuka.
 
-## 2. Ikon top bar dan menunya
+## 2. Island di top bar dan menunya
 
-Ikon status di top bar berubah sesuai keadaan:
+HP Kamera menampilkan **satu pil island** modern di top bar GNOME (ekstensi `hp-kamera@local`). Pil berubah warna dan label sesuai keadaan:
 
-| Ikon | Warna/arti | Keadaan |
+| Label pil | Warna/titik | Keadaan |
 |---|---|---|
-| Kamera dengan titik | Biru — aktif | Stream kamera berjalan |
-| Kamera biasa | Netral — menunggu | HP terhubung, stream belum menyala (mis. mode otomatis mati) |
-| Kamera dicoret | Abu — mati | Menunggu HP atau kamera dijeda |
-| Segitiga peringatan | Oranye | Layar HP terkunci / izin debugging belum diberikan |
+| `LIVE` | Gradien biru–cyan, ikon kamera putih, titik hijau berdenyut | Stream kamera aktif |
+| `Siap` | Titik biru | HP terhubung, kamera belum menyala (mis. mode otomatis mati) |
+| `Periksa` | Gradien/titik amber | Layar HP terkunci atau izin debugging belum diberikan |
+| `Kamera` | Netral, titik abu | Menunggu HP atau kamera dijeda |
 
-Klik ikon untuk membuka menu:
+Klik pil untuk membuka popup menu island:
 
-- **Baris status** (nonaktif) — mis. `Kamera aktif — Infinix X6853`, `Menunggu HP`, `Layar HP terkunci`.
-- **Kamera menyala** — centang untuk menyalakan stream, hilangkan centang untuk menghentikannya. Saat mode otomatis aktif, menghentikan kamera akan menjeda daemon sampai Anda menyalakannya lagi.
-- **Kamera → Depan (selfie) / Belakang** — mengganti kamera. Jika stream sedang aktif, stream dimulai ulang dengan kamera baru.
-- **Resolusi → 1280 × 720 (HD), 640 × 480 (VGA), 1280 × 960 (4:3), 1920 × 1080 (Full HD)** — mengganti resolusi. Pilihan disimpan sebagai default berikutnya.
-- **Mode otomatis (deteksi HP)** — menyalakan/mematikan layanan `hp-kamera-auto.service`.
-- **Panel Kontrol…** — membuka jendela kontrol.
-- **Muat ulang status** — memaksa pembacaan status backend.
-- **Keluar dari Panel** — menutup aplikasi panel (stream dan daemon yang sedang berjalan tidak dihentikan).
+- **Header status** — titik status, judul (mis. `Kamera aktif`, `HP terhubung`, `Layar HP terkunci`, `Menunggu HP`), baris info model · kamera · resolusi, dan badge status (`LIVE`, `SIAP`, `KUNCI`, `IZIN`, `JEDA`, `OFF`).
+- **Tombol utama** — `Hentikan kamera` (merah) saat aktif atau `Mulai kamera` (biru–cyan) saat mati; saat aksi berjalan label berubah (`Menyalakan…`, `Menghentikan…`, `Menerapkan…`).
+- **Panel** — membuka jendela kontrol lengkap dengan pratinjau kamera.
+- **Kamera** — tombol tersegmentasi `Depan` / `Belakang`; saat stream aktif, memilih kamera memulai ulang stream dengan kamera baru.
+- **Resolusi** — chip 2×2 `720p (HD 16:9)`, `480p (VGA 4:3)`, `960p (4:3)`, `1080p (FHD 16:9)`; pilihan disimpan sebagai default berikutnya.
+- **Mode otomatis** — switch untuk menyalakan/mematikan layanan `hp-kamera-auto.service`.
+
+Semua aksi di menu memakai CLI `hp-kamera`; status diperbarui otomatis tiap ±2,5 detik dan saat menu dibuka.
+
+### Cadangan AppIndicator
+
+Bila ekstensi island belum dimuat (mis. baru `./install.sh` dan belum logout/login) atau tidak tersedia, aplikasi menampilkan ikon panel AppIndicator klasik dengan aksi yang sama: status, **Kamera menyala**, pilihan **Kamera** & **Resolusi**, **Mode otomatis**, **Panel Kontrol…**, **Muat ulang status**, dan **Keluar dari Panel**. Begitu island aktif, ikon AppIndicator disembunyikan otomatis (status PASSIVE, tanpa ikon ganda) — tidak pernah ada dua kontrol HP Kamera sekaligus di top bar.
+
+### Ikon di dock dan menu aplikasi
+
+Hanya ada satu launcher **HP Kamera** di menu aplikasi. Saat jendela Panel Kontrol terbuka, dock menampilkan ikon dan nama **HP Kamera** — bukan `hp_kamera_app.py`.
 
 ## 3. Jendela kontrol
 
-Buka lewat **Panel Kontrol…** di menu top bar atau dengan menjalankan `hp-kamera-app` tanpa `--tray`. Jendela memakai tema gelap *deep slate* dengan motion halus dan **tidak menduplikasi tombol**: semua aksi penting ada di satu tempat.
+Buka lewat tombol **Panel** di popup island (atau **Panel Kontrol…** pada menu AppIndicator cadangan), atau dengan menjalankan `hp-kamera-app` tanpa `--tray`. Jendela memakai tema gelap *deep slate* dengan motion halus dan **tidak menduplikasi tombol**: semua aksi penting ada di satu tempat.
 
 ### Kolom kiri — pratinjau & status
 

@@ -1,0 +1,350 @@
+/* HP Kamera Island — pill kamera di panel top bar.
+ * Material gelap ala Isle: permukaan hampir hitam, garis tipis, aksen biru/cyan. */
+
+.hp-kamera-panel {
+  padding: 0 3px;
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+.hp-kamera-pill {
+  spacing: 7px;
+  padding: 3px 10px 3px 9px;
+  border-radius: 999px;
+  background-color: rgba(22, 24, 30, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  color: #f2f5fb;
+  transition-duration: 160ms;
+}
+
+.hp-kamera-panel:hover .hp-kamera-pill {
+  background-color: rgba(40, 44, 56, 0.92);
+  border-color: rgba(255, 255, 255, 0.20);
+}
+
+.hp-kamera-panel.is-live .hp-kamera-pill {
+  background-gradient-direction: horizontal;
+  background-gradient-start: rgba(24, 62, 140, 0.82);
+  background-gradient-end: rgba(10, 96, 118, 0.82);
+  border-color: rgba(96, 165, 250, 0.55);
+}
+
+.hp-kamera-panel.is-warn .hp-kamera-pill {
+  background-gradient-direction: horizontal;
+  background-gradient-start: rgba(120, 74, 12, 0.82);
+  background-gradient-end: rgba(92, 52, 8, 0.82);
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+.hp-kamera-pill-icon {
+  color: #dbe7ff;
+  icon-size: 16px;
+}
+
+.hp-kamera-panel.is-live .hp-kamera-pill-icon {
+  color: #eaf4ff;
+}
+
+.hp-kamera-pill-label {
+  min-width: 48px;
+  text-align: center;
+  font-family: "Inter Variable";
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1px;
+  color: #eef3fb;
+}
+
+.hp-kamera-dot {
+  min-width: 7px;
+  min-height: 7px;
+  border-radius: 999px;
+  background-color: #64748b;
+  transition-duration: 160ms;
+}
+
+.hp-kamera-panel.is-live .hp-kamera-dot {
+  background-color: #34d399;
+}
+
+.hp-kamera-panel.is-warn .hp-kamera-dot {
+  background-color: #fbbf24;
+}
+
+.hp-kamera-panel.is-idle .hp-kamera-dot {
+  background-color: #60a5fa;
+}
+
+/* ---------- menu island ---------- */
+
+.hp-kamera-menu {
+  min-width: 306px;
+  padding: 8px;
+  border-radius: 20px;
+  background-color: rgba(13, 15, 20, 0.97);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  color: #eef2f8;
+  font-family: "Inter Variable";
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.48);
+}
+
+.hp-kamera-header-item,
+.hp-kamera-action-item,
+.hp-kamera-section-item,
+.hp-kamera-control-item {
+  padding: 0;
+  margin: 0;
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+.hp-kamera-header {
+  spacing: 3px;
+  padding: 6px 7px 10px 7px;
+}
+
+.hp-kamera-header-top {
+  spacing: 8px;
+}
+
+.hp-kamera-header-dot {
+  min-width: 8px;
+  min-height: 8px;
+  border-radius: 999px;
+  background-color: #64748b;
+  transition-duration: 160ms;
+}
+
+.hp-kamera-header-dot.tone-live {
+  background-color: #34d399;
+}
+
+.hp-kamera-header-dot.tone-warn {
+  background-color: #fbbf24;
+}
+
+.hp-kamera-header-dot.tone-idle {
+  background-color: #60a5fa;
+}
+
+.hp-kamera-title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.1px;
+  color: #f8fafc;
+}
+
+.hp-kamera-subtitle {
+  font-size: 12px;
+  color: rgba(203, 213, 225, 0.68);
+}
+
+.hp-kamera-badge {
+  min-width: 30px;
+  text-align: center;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 1.1px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background-color: rgba(148, 163, 184, 0.16);
+  color: rgba(226, 232, 240, 0.78);
+  transition-duration: 160ms;
+}
+
+.hp-kamera-badge.tone-live {
+  background-color: rgba(52, 211, 153, 0.18);
+  color: #6ee7b7;
+}
+
+.hp-kamera-badge.tone-warn {
+  background-color: rgba(251, 191, 36, 0.18);
+  color: #fcd34d;
+}
+
+.hp-kamera-badge.tone-idle {
+  background-color: rgba(96, 165, 250, 0.18);
+  color: #93c5fd;
+}
+
+/* ---------- tombol aksi ---------- */
+
+.hp-kamera-action-row {
+  spacing: 8px;
+  padding: 0 5px 8px 5px;
+}
+
+.hp-kamera-button-inner {
+  spacing: 7px;
+}
+
+.hp-kamera-button-icon {
+  color: #ffffff;
+}
+
+.hp-kamera-button-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.hp-kamera-primary {
+  padding: 9px 14px;
+  border-radius: 12px;
+  color: #ffffff;
+  background-gradient-direction: horizontal;
+  background-gradient-start: #2563eb;
+  background-gradient-end: #0891b2;
+  border: 1px solid rgba(147, 197, 253, 0.35);
+  transition-duration: 150ms;
+}
+
+.hp-kamera-primary:hover {
+  background-gradient-start: #3b82f6;
+  background-gradient-end: #06b6d4;
+}
+
+.hp-kamera-primary:active {
+  background-gradient-start: #1d4ed8;
+  background-gradient-end: #0e7490;
+}
+
+.hp-kamera-primary.is-stop {
+  background-gradient-start: #dc2626;
+  background-gradient-end: #991b1b;
+  border-color: rgba(252, 165, 165, 0.35);
+}
+
+.hp-kamera-primary.is-stop:hover {
+  background-gradient-start: #ef4444;
+  background-gradient-end: #b91c1c;
+}
+
+.hp-kamera-primary.busy {
+  background-gradient-start: #334155;
+  background-gradient-end: #1e293b;
+  border-color: rgba(148, 163, 184, 0.35);
+  color: rgba(241, 245, 249, 0.75);
+}
+
+.hp-kamera-secondary {
+  padding: 9px 13px;
+  border-radius: 12px;
+  color: #dbe4f0;
+  background-color: rgba(148, 163, 184, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  transition-duration: 150ms;
+}
+
+.hp-kamera-secondary:hover {
+  background-color: rgba(148, 163, 184, 0.20);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.hp-kamera-secondary:active {
+  background-color: rgba(148, 163, 184, 0.28);
+}
+
+/* ---------- label bagian ---------- */
+
+.hp-kamera-section {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  color: rgba(148, 163, 184, 0.75);
+  padding: 4px 7px 3px 7px;
+}
+
+/* ---------- kamera tersegmentasi ---------- */
+
+.hp-kamera-segment-row {
+  spacing: 6px;
+  padding: 0 5px 8px 5px;
+}
+
+.hp-kamera-segment {
+  padding: 7px 10px;
+  border-radius: 10px;
+  background-color: rgba(148, 163, 184, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  color: rgba(203, 213, 225, 0.9);
+  transition-duration: 140ms;
+}
+
+.hp-kamera-segment:hover {
+  background-color: rgba(148, 163, 184, 0.16);
+}
+
+.hp-kamera-segment.checked {
+  background-color: rgba(37, 99, 235, 0.28);
+  border-color: rgba(96, 165, 250, 0.55);
+  color: #eaf2ff;
+}
+
+.hp-kamera-segment-label {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* ---------- chip resolusi ---------- */
+
+.hp-kamera-chip-grid {
+  spacing: 6px;
+  padding: 0 5px 8px 5px;
+}
+
+.hp-kamera-chip-row {
+  spacing: 6px;
+}
+
+.hp-kamera-chip {
+  padding: 7px 10px;
+  border-radius: 10px;
+  background-color: rgba(148, 163, 184, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  transition-duration: 140ms;
+}
+
+.hp-kamera-chip:hover {
+  background-color: rgba(148, 163, 184, 0.16);
+}
+
+.hp-kamera-chip.checked {
+  background-color: rgba(37, 99, 235, 0.28);
+  border-color: rgba(96, 165, 250, 0.55);
+}
+
+.hp-kamera-chip-inner {
+  spacing: 1px;
+}
+
+.hp-kamera-chip-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+.hp-kamera-chip-hint {
+  font-size: 10px;
+  color: rgba(148, 163, 184, 0.78);
+}
+
+/* ---------- switch mode otomatis ---------- */
+
+.hp-kamera-switch {
+  border-radius: 12px;
+  padding: 7px 7px 7px 9px;
+  margin-top: 2px;
+  transition-duration: 150ms;
+}
+
+.hp-kamera-switch:hover {
+  background-color: rgba(148, 163, 184, 0.10);
+}
+
+.hp-kamera-switch .popup-menu-item-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: #e2e8f0;
+}

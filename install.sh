@@ -9,6 +9,8 @@ LIB_DIR="$PREFIX/lib/hp-kamera"
 APPS_DIR="$PREFIX/share/applications"
 ICON_DIR="$PREFIX/share/icons/hicolor"
 AUTOSTART_DIR="$HOME/.config/autostart"
+EXT_UUID="hp-kamera@local"
+EXT_DIR="$HOME/.local/share/gnome-shell/extensions/$EXT_UUID"
 
 echo "Memasang HP Kamera ke $PREFIX ..."
 
@@ -71,6 +73,8 @@ fi
 sed "s|^Exec=.*|Exec=$BIN_DIR/hp-kamera-app|" "$ROOT/data/hp-kamera.desktop" \
   >"$APPS_DIR/hp-kamera.desktop"
 chmod 0644 "$APPS_DIR/hp-kamera.desktop"
+# Bersihkan launcher lama (dulu ada entri Mulai/Stop terpisah)
+rm -f "$APPS_DIR/hp-kamera-start.desktop" "$APPS_DIR/hp-kamera-stop.desktop"
 if command -v desktop-file-validate >/dev/null 2>&1; then
   desktop-file-validate "$APPS_DIR/hp-kamera.desktop" || true
 fi
@@ -90,9 +94,29 @@ DESKTOP_DIR="${XDG_DESKTOP_DIR:-$HOME/Desktop}"
 if [ -d "$DESKTOP_DIR" ]; then
   cp "$APPS_DIR/hp-kamera.desktop" "$DESKTOP_DIR/hp-kamera.desktop"
   chmod 0755 "$DESKTOP_DIR/hp-kamera.desktop"
+  rm -f "$DESKTOP_DIR/hp-kamera-start.desktop" "$DESKTOP_DIR/hp-kamera-stop.desktop"
   if command -v gio >/dev/null 2>&1; then
     gio set "$DESKTOP_DIR/hp-kamera.desktop" metadata::trusted true >/dev/null 2>&1 || true
   fi
+fi
+
+# 8) Ekstensi island GNOME Shell (UI top bar modern; AppIndicator jadi cadangan)
+mkdir -p "$EXT_DIR"
+for file in metadata.json extension.js stylesheet.css; do
+  install -m 0644 "$ROOT/extension/$file" "$EXT_DIR/$file"
+done
+# GNOME Shell yang sudah berjalan tidak memindai ulang folder ekstensi baru,
+# jadi daftarkan langsung UUID-nya; CLI gnome-extensions dipakai bila sudah ada.
+if command -v gsettings >/dev/null 2>&1; then
+  current="$(gsettings get org.gnome.shell enabled-extensions 2>/dev/null || echo '@as []')"
+  case "$current" in
+    *"'$EXT_UUID'"*) ;;
+    "@as []"|"[]"|"") gsettings set org.gnome.shell enabled-extensions "['$EXT_UUID']" || true ;;
+    \[*\]) gsettings set org.gnome.shell enabled-extensions "${current%]}, '$EXT_UUID']" || true ;;
+  esac
+fi
+if command -v gnome-extensions >/dev/null 2>&1; then
+  gnome-extensions enable "$EXT_UUID" >/dev/null 2>&1 || true
 fi
 
 echo
@@ -100,11 +124,14 @@ echo "Selesai dipasang:"
 echo "  CLI      : $BIN_DIR/hp-kamera"
 echo "  Panel app: $BIN_DIR/hp-kamera-app"
 echo "  Launcher : $APPS_DIR/hp-kamera.desktop"
+echo "  Island   : $EXT_DIR"
 echo "  Autostart: $AUTOSTART_DIR/hp-kamera-app.desktop"
 echo
 echo "Jalankan sekarang:"
-echo "  hp-kamera-app --tray &     # ikon muncul di panel top bar"
+echo "  hp-kamera-app --tray &     # siapkan panel (island/ikon muncul di top bar)"
 echo "  atau cari 'HP Kamera' di menu aplikasi"
 echo
-echo "Catatan: backend tetap butuh scrcpy >= 2.0 + modul v4l2loopback."
+echo "Catatan: Island top bar baru dimuat GNOME Shell setelah logout & login sekali."
+echo "Sampai saat itu ikon panel AppIndicator tetap dipakai sebagai cadangan."
+echo "Backend tetap butuh scrcpy >= 2.0 + modul v4l2loopback."
 echo "Lihat docs/INSTALL.md untuk persiapan modul & scrcpy."

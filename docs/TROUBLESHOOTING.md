@@ -59,9 +59,45 @@ tail -n 30 ~/.local/state/hp-kamera/daemon.log
 - Jika `scrcpy.log` berisi `Camera capture failed` / `Camera error` berulang, kemungkinan ada aplikasi kamera lain atau server scrcpy yatim yang memegang kamera; `hp-kamera stop && hp-kamera start` akan membersihkan server lama. Bila tetap gagal, restart HP.
 - Tanpa `python3-pil` pratinjau tetap tampil (tanpa sudut membulat); pasang untuk tampilan terbaik.
 
-## Ikon tidak muncul di top bar
+## Island top bar tidak muncul setelah instalasi
 
-- Pastikan ekstensi Ubuntu AppIndicators aktif: `gnome-extensions list --enabled | grep appindicators`.
+- Ekstensi `hp-kamera@local` baru dimuat GNOME Shell saat mulai. **Logout lalu login sekali** setelah `./install.sh`. Selama belum logout, aplikasi sengaja memakai ikon AppIndicator cadangan sehingga tetap ada satu kontrol di top bar.
+- Cek terpasang & terdaftar:
+  ```bash
+  ls ~/.local/share/gnome-shell/extensions/hp-kamera@local/
+  gsettings get org.gnome.shell enabled-extensions | tr ',' '\n' | grep hp-kamera
+  gnome-extensions info hp-kamera@local   # setelah login berikutnya
+  ```
+- Jika setelah login masih tidak muncul, lihat error ekstensi:
+  ```bash
+  journalctl --user -b | grep -iE "hp-kamera|gnome-shell.*(error|critical|exception)" | tail -40
+  ```
+- Setelah memperbarui berkas ekstensi di repo, jalankan `./install.sh` lalu logout/login lagi (atau uji lewat GNOME Shell bersarang seperti di [DEVELOPMENT.md](DEVELOPMENT.md)).
+
+## Ikon ganda di top bar / dua kontrol HP Kamera
+
+- Ekstensi island dan AppIndicator tidak seharusnya tampil bersamaan. Aplikasi memeriksa penanda `~/.cache/hp-kamera/island-active` (heartbeat; dianggap aktif bila diperbarui ≤ 8 dtk lalu) tiap 2 detik dan menyembunyikan AppIndicator (status PASSIVE) saat island aktif.
+- Jika keduanya sempat muncul sesaat setelah login, tunggu ±2 detik sampai polling berikutnya; atau jalankan ulang `hp-kamera-app`:
+  ```bash
+  pkill -f hp_kamera_app.py; hp-kamera-app --tray &
+  ```
+- Pastikan tidak ada proses aplikasi lama yang belum dimatikan: `pgrep -af hp_kamera_app.py`.
+- Jika island aktif tetapi ingin memakai AppIndicator cadangan, nonaktifkan ekstensi (`gnome-extensions disable hp-kamera@local` lalu logout/login) — aplikasi akan menampilkan AppIndicator kembali (status ACTIVE).
+
+## Masih ada ikon HP Kamera ganda di menu aplikasi / dock
+
+- Launcher lama `hp-kamera-start.desktop` dan `hp-kamera-stop.desktop` sudah dihapus oleh `install.sh`/`uninstall.sh`. Jalankan ulang `./install.sh` lalu cek:
+  ```bash
+  ls ~/.local/share/applications/hp-kamera*.desktop
+  ls ~/Desktop/hp-kamera*.desktop 2>/dev/null
+  ```
+  Hanya `hp-kamera.desktop` yang boleh tersisa (satu di applications, satu salinan shortcut di Desktop).
+- Segarkan database menu: `update-desktop-database ~/.local/share/applications`.
+- Jika dock masih menampilkan nama `hp_kamera_app.py` atau ikon generik: pastikan aplikasi yang berjalan adalah versi terbaru (`hp-kamera-app --version` → `1.2.0`), launcher memuat `StartupWMClass=hp-kamera`, lalu tutup semua jendela HP Kamera dan buka lagi dari menu aplikasi. Proses baru menetapkan app_id/WM_CLASS `hp-kamera` saat mulai.
+
+## Ikon tidak muncul di top bar (mode AppIndicator cadangan)
+
+- Pastikan ekstensi island tidak aktif (atau memang belum dimuat), lalu ekstensi Ubuntu AppIndicators aktif: `gnome-extensions list --enabled | grep -E "appindicators|hp-kamera"`.
 - Pastikan aplikasi berjalan: `pgrep -af hp_kamera_app.py`.
 - Coba jalankan dari terminal dengan `hp-kamera-app --tray &` dan lihat pesan kesalahan. Jika `ModuleNotFoundError: AyatanaAppIndicator3`, pasang `gir1.2-ayatanaappindicator3-0.1` (dan `python3-gi`, `gir1.2-gtk-3.0`).
 - Jika ikon tampil kosong, tema ikon mungkin tidak memuat folder hicolor pengguna; jalankan `gtk-update-icon-cache -f -t ~/.local/share/icons/hicolor`. Ikon juga tetap diambil dari cache tema aplikasi.

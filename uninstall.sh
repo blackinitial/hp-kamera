@@ -14,6 +14,10 @@ ICON_DIR="$PREFIX/share/icons/hicolor"
 AUTOSTART_DIR="$HOME/.config/autostart"
 DESKTOP_DIR="${XDG_DESKTOP_DIR:-$HOME/Desktop}"
 
+EXT_UUID="hp-kamera@local"
+EXT_DIR="$HOME/.local/share/gnome-shell/extensions/$EXT_UUID"
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/hp-kamera"
+
 echo "Menghapus HP Kamera dari $PREFIX ..."
 
 # Hentikan aplikasi panel & daemon otomatis
@@ -34,10 +38,27 @@ pkill -f "scrcpy .*--v4l2-sink=/dev/video10" 2>/dev/null || true
 rm -f "$BIN_DIR/hp-kamera-app" "$BIN_DIR/hp-kamera"
 rm -rf "$LIB_DIR"
 rm -f "$APPS_DIR/hp-kamera.desktop" \
+      "$APPS_DIR/hp-kamera-start.desktop" \
+      "$APPS_DIR/hp-kamera-stop.desktop" \
       "$AUTOSTART_DIR/hp-kamera-app.desktop" \
       "$DESKTOP_DIR/hp-kamera.desktop" \
+      "$DESKTOP_DIR/hp-kamera-start.desktop" \
+      "$DESKTOP_DIR/hp-kamera-stop.desktop" \
       "$ICON_DIR/scalable/apps/hp-kamera.svg" \
       "$ICON_DIR/scalable/status/"hp-kamera*-symbolic.svg
+if command -v gnome-extensions >/dev/null 2>&1; then
+  gnome-extensions disable "$EXT_UUID" >/dev/null 2>&1 || true
+fi
+if command -v gsettings >/dev/null 2>&1; then
+  current="$(gsettings get org.gnome.shell enabled-extensions 2>/dev/null || true)"
+  if [[ "$current" == *"'$EXT_UUID'"* ]]; then
+    cleaned="$(printf '%s' "$current" | sed -E "s/'$EXT_UUID'(, )?//; s/, \]/]/; s/\[, /[/")"
+    gsettings set org.gnome.shell enabled-extensions "$cleaned" >/dev/null 2>&1 || true
+  fi
+fi
+rm -rf "$EXT_DIR"
+rm -f "$CACHE_DIR/island-active" "$CACHE_DIR"/island-*.pid
+rmdir "$CACHE_DIR" 2>/dev/null || true
 if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
 fi

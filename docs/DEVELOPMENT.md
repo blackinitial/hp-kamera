@@ -56,19 +56,30 @@ Pengujian manual yang disarankan sebelum rilis:
    ```
 3. Jalankan aplikasi dari prefix terpasang dengan `HP_KAMERA_BIN` diarahkan ke salinan backend, lalu pastikan:
    - nama D-Bus `id.hpkamera.Control` muncul (`busctl --user list | grep hpkamera`);
-   - `org.kde.StatusNotifierWatcher` mencatat item `hp_kamera` (`gdbus call --session --dest org.kde.StatusNotifierWatcher --object-path /StatusNotifierWatcher --method org.freedesktop.DBus.Properties.Get org.kde.StatusNotifierWatcher RegisteredStatusNotifierItems`);
+   - `org.kde.StatusNotifierWatcher` mencatat item `hp_kamera` **hanya bila** ekstensi island tidak aktif (`gdbus call --session --dest org.kde.StatusNotifierWatcher --object-path /StatusNotifierWatcher --method org.freedesktop.DBus.Properties.Get org.kde.StatusNotifierWatcher RegisteredStatusNotifierItems`);
+   - penanda `~/.cache/hp-kamera/island-active` ada (mtime segar) saat ekstensi aktif dan AppIndicator tersembunyi (status PASSIVE); menghapus penanda saat aplikasi berjalan memunculkan kembali AppIndicator cadangan (ACTIVE).
    - menu D-Bus memuat label yang diharapkan (`com.canonical.dbusmenu.GetLayout`).
-4. Uji pratinjau di jendela kontrol:
+4. Uji ekstensi island tanpa logout dari sesi Wayland — jalankan GNOME Shell bersarang di sesi D-Bus terpisah lalu ambil tangkapan layar lewat ekstensi uji sementara:
+   ```bash
+   dbus-run-session -- gnome-shell --nested --wayland --mode=user
+   # di sesi lain: gdbus call --session --dest org.gnome.Shell.Screenshot \
+   #   --object-path /org/gnome/Shell/Screenshot \
+   #   --method org.gnome.Shell.Screenshot.Screenshot false false /tmp/island.png
+   ```
+   Pastikan `journalctl` tidak memuat `CRITICAL`/`TypeError` untuk `hp-kamera@local`; cek pil `LIVE`/`Kamera` tidak terpotong dan popup menu (status, tombol, kamera, resolusi, switch) tampil rapi. Uji juga dengan `scrcpy` palsu (`exec -a "scrcpy --camera-id=1 --camera-size=640x480 --v4l2-sink=/dev/video10" sleep 60`) agar `status --json` melaporkan stream aktif.
+5. Uji pratinjau di jendela kontrol:
    - dengan stream aktif, pastikan pil **LIVE** dan frame kamera tampil, tidak ada warning CSS/GStreamer di log;
    - tanpa HP, bisa memakai writer sintetis `gst-launch-1.0 videotestsrc is-live=true ! video/x-raw,format=YUY2,width=640,height=480,framerate=15/1 ! v4l2sink device=/dev/video10` (hentikan daemon otomatis dulu);
    - tutup jendela ke tray → `fuser /dev/video10` tidak lagi menampilkan proses Python aplikasi; buka lagi → pratinjau tersambung kembali.
 5. Uji dengan HP sungguhan: USB, Wi-Fi, layar terkunci, ganti kamera/resolusi, dan situs SSCASN di Chrome.
+6. Di sesi nyata: logout/login setelah `./install.sh`, verifikasi hanya ada satu pil island di top bar, satu launcher **HP Kamera** di menu aplikasi, dan dock menampilkan ikon/nama **HP Kamera** saat jendela kontrol dibuka.
 
 ## Konvensi kode
 
 - **Bahasa**: pesan pengguna, dokumentasi, dan komentar dalam bahasa Indonesia; identifier kode dalam bahasa Inggris.
 - **Backend bash**: `set -u`, kutip variabel, hindari `eval`; fungsi bernama `cmd_*` untuk subperintah, helper bernama pendek (`say`, `die`, `logd`). Perintah yang menyentuh state selalu menulis atomik atau idempoten.
 - **Python**: `from __future__ import annotations`, type hint standar, modul kontrol (`hp_kamera_ctl.py`) tidak boleh mengimpor `gi`; semua logika presentasi yang bisa diuji diletakkan di sana.
+- **Ekstensi GNOME (GJS)**: impor ESM (`gi://...`, `resource:///org/gnome/shell/...`), jangan `imports.*`. Jangan menambahkan parameter yang tidak dikenal `PopupBaseMenuItem` (mis. `x_expand` di konstruktor — set properti setelah objek dibuat). Semua timer `GLib.timeout_add` wajib menerima `(priority, interval, callback)` dan dibersihkan di `destroy()`/`disable()`. Gaya memakai `style_class` + `stylesheet.css`, bukan kode warna inline.
 - **GTK**: gunakan GTK 3 (jangan mencampur import GTK 4/Adw dalam proses yang sama). Semua panggilan subprocess di thread terpisah, hasil dikembalikan via `GLib.idle_add`. Jangan memblokir main loop. Untuk pratinjau, jangan memakai `do_draw` Cairo dari Python (butuh `python3-gi-cairo`); gunakan `hp_kamera_preview.CameraFeed` (GStreamer `appsink` → `GdkPixbuf` → `Gtk.Image`).
 - **Animasi**: gunakan `Gtk.Revealer`/`Gtk.Stack` transition dan CSS transition; jangan menambah timer yang tidak perlu. Hentikan pipeline pratinjau saat jendela tidak terlihat.
 - **Aksi asinkron**: gunakan `_run_action` / `_apply_busy`; jangan mulai aksi baru saat `busy`. Setiap perubahan widget yang memicu sinyal harus dibungkus `_updating = True`.
@@ -84,11 +95,11 @@ Pengujian manual yang disarankan sebelum rilis:
 
 ## Berkas yang dipasang
 
-`install.sh` menaruh kode aplikasi dalam satu direktori datar `~/.local/lib/hp-kamera/` (`hp_kamera_app.py`, `hp_kamera_ctl.py`, `hp_kamera_preview.py`, `style.css`). Saat dijalankan dari repo, aplikasi mencari `data/style.css` dan `data/icons` di direktori induk; saat terpasang, di direktori yang sama — jaga agar kedua tata letak tetap bekerja.
+`install.sh` menaruh kode aplikasi dalam satu direktori datar `~/.local/lib/hp-kamera/` (`hp_kamera_app.py`, `hp_kamera_ctl.py`, `hp_kamera_preview.py`, `style.css`), ekstensi island di `~/.local/share/gnome-shell/extensions/hp-kamera@local/` (`metadata.json`, `extension.js`, `stylesheet.css`), dan satu launcher `hp-kamera.desktop` (`StartupWMClass=hp-kamera`). Saat dijalankan dari repo, aplikasi mencari `data/style.css` dan `data/icons` di direktori induk; saat terpasang, di direktori yang sama — jaga agar kedua tata letak tetap bekerja.
 
 ## Rilis
 
-1. Perbarui `VERSION` di `bin/hp-kamera`, `APP_VERSION` di `src/hp_kamera_ctl.py`, dan `CHANGELOG.md`.
+1. Perbarui `VERSION` di `bin/hp-kamera`, `APP_VERSION` di `src/hp_kamera_ctl.py`, (bila perlu) `version` di `extension/metadata.json`, dan `CHANGELOG.md`.
 2. Jalankan `make check`.
-3. Uji pemasangan di prefix sementara dan uji manual dengan HP.
-4. Commit dan beri tag, mis. `git tag -a v1.1.0 -m "HP Kamera 1.1.0"`.
+3. Uji pemasangan di prefix sementara dan uji manual dengan HP, termasuk ekstensi lewat GNOME Shell bersarang.
+4. Commit dan beri tag, mis. `git tag -a v1.2.0 -m "HP Kamera 1.2.0"`.

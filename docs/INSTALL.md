@@ -19,13 +19,13 @@ Keterangan:
 | Paket | Kegunaan |
 |---|---|
 | `python3-gi`, `gir1.2-gtk-3.0` | Jendela kontrol GTK 3 |
-| `gir1.2-ayatanaappindicator3-0.1` | Ikon & menu di panel top bar |
+| `gir1.2-ayatanaappindicator3-0.1` | Ikon & menu panel cadangan di top bar (dipakai hanya bila ekstensi island belum/tidak aktif) |
 | `gir1.2-gstreamer-1.0`, `gstreamer1.0-plugins-base`, `gstreamer1.0-plugins-good` | Pratinjau langsung `HP_Kamera` di jendela kontrol (`v4l2src`, `videorate`, `videoscale`, `videoconvert`, `appsink`) |
 | `python3-pil` | Opsional — sudut membulat & penskalalan halus untuk pratinjau (tanpa ini pratinjau tetap jalan) |
 | `android-tools-adb` | Deteksi dan koneksi HP (USB/Wi-Fi) |
 | `v4l2loopback-dkms`, `v4l2loopback-utils` | Kamera virtual `/dev/video10` berlabel `HP_Kamera` |
 
-Ikon top bar membutuhkan ekstensi GNOME *Ubuntu AppIndicators* (`ubuntu-appindicators@ubuntu.com`), yang aktif secara bawaan di Ubuntu. Untuk distro GNOME lain pasang ekstensi *AppIndicator and KStatusNotifierItem Support*.
+UI top bar utama memakai ekstensi GNOME Shell `hp-kamera@local` yang dipasang bersama proyek ini (tidak perlu paket tambahan). Bila ekstensi belum/tidak aktif — misalnya GNOME Shell belum di-logout setelah pemasangan atau memakai distro GNOME lain — aplikasi otomatis memakai ikon AppIndicator cadangan melalui ekstensi *Ubuntu AppIndicators* (`ubuntu-appindicators@ubuntu.com`, aktif bawaan Ubuntu) atau *AppIndicator and KStatusNotifierItem Support*. Font `Inter` (`fonts-inter`) opsional untuk tampilan island paling mirip Isle; tanpa itu dipakai font sistem.
 
 Jika paket GStreamer belum terpasang, aplikasi tetap berjalan dan jendela kontrol menampilkan petunjuk pemasangan di area pratinjau. Cek kesiapan pratinjau dengan:
 
@@ -100,10 +100,13 @@ Pemasangan menyalin berkas ke `~/.local` milik pengguna (tanpa sudo) dan membuat
 - `~/.local/bin/hp-kamera` — backend CLI
 - `~/.local/bin/hp-kamera-app` — pembungkus aplikasi (menjalankan `python3` pada `~/.local/lib/hp-kamera/hp_kamera_app.py`)
 - `~/.local/lib/hp-kamera/` — kode aplikasi (`hp_kamera_app.py`, `hp_kamera_ctl.py`, `hp_kamera_preview.py`) & `style.css`
-- `~/.local/share/applications/hp-kamera.desktop` — launcher menu aplikasi
+- `~/.local/share/applications/hp-kamera.desktop` — satu-satunya launcher aplikasi (entri lama `hp-kamera-start.desktop` / `hp-kamera-stop.desktop` dihapus)
+- `~/.local/share/gnome-shell/extensions/hp-kamera@local/` — ekstensi island top bar (`metadata.json`, `extension.js`, `stylesheet.css`)
 - `~/.local/share/icons/hicolor/scalable/{apps,status}/hp-kamera*.svg` — ikon
-- `~/.config/autostart/hp-kamera-app.desktop` — menjalankan ikon top bar saat login
-- `~/Desktop/hp-kamera.desktop` — shortcut desktop (bila folder Desktop ada)
+- `~/.config/autostart/hp-kamera-app.desktop` — menjalankan panel saat login
+- `~/Desktop/hp-kamera.desktop` — shortcut desktop (bila folder Desktop ada; shortcut Mulai/Stop lama dihapus)
+
+Ekstensi didaftarkan ke `org.gnome.shell enabled-extensions` secara langsung karena GNOME Shell yang sedang berjalan tidak memindai folder ekstensi baru. **Logout lalu login sekali** agar island dimuat; sebelum itu AppIndicator cadangan tetap tampil, jadi tidak ada ikon ganda maupun masa tanpa kontrol.
 
 Opsional, instal ke prefix lain:
 
@@ -119,7 +122,9 @@ Gunakan `make install` sebagai alias `./install.sh`.
 hp-kamera-app --tray &
 ```
 
-Atau buka **HP Kamera** dari menu aplikasi. Karena autostart sudah dipasang, ikon kamera juga muncul otomatis di top bar pada login berikutnya. Autostart bisa dimatikan dari switch **Jalankan panel saat login** di jendela kontrol.
+Atau buka **HP Kamera** dari menu aplikasi (hanya ada satu entri). Karena autostart sudah dipasang, panel/island juga muncul otomatis di top bar pada login berikutnya. Autostart bisa dimatikan dari switch **Jalankan panel saat login** di jendela kontrol.
+
+Setelah instalasi atau pembaruan ekstensi island, logout & login sekali. Jika app dijalankan dari terminal sebelum logout, AppIndicator cadangan muncul; begitu island aktif setelah login, AppIndicator disembunyikan otomatis (PASSIVE) sehingga hanya ada satu kontrol di top bar. Dock/layar tugas juga menampilkan ikon dan nama **HP Kamera** (bukan `hp_kamera_app.py`).
 
 Menjalankan backend tanpa aplikasi:
 
@@ -135,7 +140,7 @@ hp-kamera status
 ./uninstall.sh --purge   # menghapus juga state/log
 ```
 
-Skrip menghentikan aplikasi panel, menonaktifkan layanan `hp-kamera-auto.service`, menghentikan stream, lalu menghapus berkas yang dipasang. Konfigurasi `/etc` (modul `v4l2loopback`) dan `scrcpy` tidak disentuh.
+Skrip menghentikan aplikasi panel, menonaktifkan layanan `hp-kamera-auto.service`, menghentikan stream, lalu menghapus berkas yang dipasang — termasuk menonaktifkan/menghapus ekstensi `hp-kamera@local`, membersihkan UUID-nya dari daftar enabled, dan menghapus launcher lama Mulai/Stop. Konfigurasi `/etc` (modul `v4l2loopback`) dan `scrcpy` tidak disentuh. Logout/login sekali bila ingin island benar-benar lepas dari Shell yang sedang berjalan.
 
 ## Variabel lingkungan
 

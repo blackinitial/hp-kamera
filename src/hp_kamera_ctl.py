@@ -15,8 +15,9 @@ from pathlib import Path
 from typing import Any, Optional
 
 APP_ID = "id.hpkamera.Control"
+GNOME_EXTENSION_UUID = "hp-kamera@local"
 APP_NAME = "HP Kamera"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 AUTOSTART_FILENAME = "hp-kamera-app.desktop"
 
 # (nilai backend, label di UI)

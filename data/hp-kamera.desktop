@@ -9,4 +9,5 @@ Terminal=false
 Categories=AudioVideo;Video;
 Keywords=camera;webcam;android;hp;scrcpy;
 StartupNotify=false
+StartupWMClass=hp-kamera
 X-GNOME-UsesNotifications=true

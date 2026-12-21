@@ -11,7 +11,7 @@ import hp_kamera_ctl as ctl
 
 def make_status(**overrides):
     status = {
-        "version": "1.1.0",
+        "version": "1.2.0",
         "device": {
             "path": "/dev/video10",
             "label": "HP_Kamera",
